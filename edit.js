@@ -104,18 +104,18 @@ function layout(c, it) {
   LAID.set(it, o); return o;
 }
 /* ---------- где в приёме слова и где вообще что-то нарисовано. Смотрим по готовой картинке, размеру коробки приёма не верим ---------- */
-const TB = {}, INK = {}, tkey = i => (i.ref || i.id) + '|' + (i.txt || []).join('|');
-function track(c, seen) { for (const n of ['fillText', 'strokeText']) { const f = c[n]; c[n] = (s, x, y, ...a) => { f.call(c, s, x, y, ...a); if (c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(); for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) seen(t.a * X + t.c * Y + t.e, t.b * X + t.d * Y + t.f); }; } return c; }
+const TB = {}, INK = {}, ROWS = {}, tkey = i => (i.ref || i.id) + '|' + (i.txt || []).join('|'), forget = i => { const k = tkey(i); delete INK[k]; delete TB[k]; delete ROWS[k]; };
+function track(c, seen) { for (const n of ['fillText', 'strokeText']) { const f = c[n]; c[n] = (s, x, y, ...a) => { f.call(c, s, x, y, ...a); if (c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(); let b = null; for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) b = grow(b, t.a * X + t.c * Y + t.e, t.b * X + t.d * Y + t.f); seen(b); }; } return c; }
 const grow = (b, x, y) => b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y];
 async function feel(L) {
-  for (const i of L) { const key = tkey(i); if (i.k !== 'fx' || key in INK) continue; const w = 96, k = w / i.w, h = Math.max(4, Math.round(i.h * k)), c0 = leaf(w, h); let tb = null; const c = track(c0.getContext('2d', { willReadFrequently: true }), (x, y) => { tb = grow(tb, x / k, y / k); });
+  for (const i of L) { const key = tkey(i); if (i.k !== 'fx' || key in INK) continue; const w = 96, k = w / i.w, h = Math.max(4, Math.round(i.h * k)), c0 = leaf(w, h); let tb = null; const rows = [], words = b => { tb = grow(grow(tb, b[0], b[1]), b[2], b[3]); }, c = track(c0.getContext('2d', { willReadFrequently: true }), b => { b = b.map(v => v / k); words(b); rows.push(b); });
     for (const p of [.45, .65]) try { const time = i.A + (i.B > i.A ? i.B - i.A : i.dur || 2) * p;
-      if (KIT(i).js) { const o = {}, b = await Box.draw(i.ref, give({ ...i, B: i.B > i.A ? i.B : i.A + (i.dur || 2) }, time), w * 2, h * 2, {}, o); if (b) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(b, 0, 0, w, h); b.close(); } if (o.tb) { tb = grow(grow(tb, o.tb[0], o.tb[1]), o.tb[2], o.tb[3]); } }
+      if (KIT(i).js) { const o = {}, b = await Box.draw(i.ref, give({ ...i, B: i.B > i.A ? i.B : i.A + (i.dur || 2) }, time), w * 2, h * 2, {}, o); if (b) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(b, 0, 0, w, h); b.close(); } if (o.tb) words(o.tb); rows.push(...o.rows || []); }
       else { c.setTransform(k, 0, 0, k, (i.w - W) / 2 * k, (i.h - H) / 2 * k); (KIT(i).sheet ? strip : fx)(c, { ...i, x: .5, y: .5, s: 1 }, time, 1); }
     } catch (e) {}
-    const d = c.getImageData(0, 0, w, h).data; let ink = null; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) ink = grow(grow(ink, x / k, y / k), (x + 1) / k, (y + 1) / k); INK[key] = ink; TB[key] = tb; }
+    const d = c.getImageData(0, 0, w, h).data; let ink = null; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) ink = grow(grow(ink, x / k, y / k), (x + 1) / k, (y + 1) / k); INK[key] = ink; TB[key] = tb; ROWS[key] = rows; }
   /* код попросил толщину шрифта, которой ещё не было: место слов измеряем заново, уже с ней */
-  const js = L.filter(i => i.k === 'fx' && KIT(i).js); if (js.length && await HOST.more(js.map(i => i.ref))) { for (const i of js) { delete INK[tkey(i)]; delete TB[tkey(i)]; } await feel(L); }
+  const js = L.filter(i => i.k === 'fx' && KIT(i).js); if (js.length && await HOST.more(js.map(i => i.ref))) { js.forEach(forget); await feel(L); }
 }
 /* место приёма на экране: слова внутри рамки, рисунку вокруг них за рамку можно */
 function spot(i) {
@@ -123,7 +123,8 @@ function spot(i) {
   const X = i.x * W, Y = i.y * H, at = s => [X + (b[0] - i.w / 2) * s, Y + (b[1] - i.h / 2) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s]; let s = i.s, [x, y, w, h] = at(s), k = Math.min(1, (edge(tame(x, y, w, h)[1] + h) - SAFE.l * W) / w, (SAFE.b - SAFE.t) * H / h);
   if (k < .7) return i; if (k < 1) { s *= k * .995; [x, y, w, h] = at(s); } const [nx, ny] = tame(x, y, w, h); return s === i.s && Math.abs(nx - x) < .5 && Math.abs(ny - y) < .5 ? i : { x: (X + nx - x) / W, y: (Y + ny - y) / H, s };
 }
-const reads = i => { const b = (i.txt || []).length && TB[tkey(i)]; if (!b) return true; const z = spot(i), x = z.x * W + (b[0] - i.w / 2) * z.s, y = z.y * H + (b[1] - i.h / 2) * z.s, w = (b[2] - b[0]) * z.s, h = (b[3] - b[1]) * z.s, [nx, ny] = tame(x, y, w, h); return Math.abs(nx - x) < 12 && Math.abs(ny - y) < 12 && w <= edge(y + h) - SAFE.l * W + 24; };
+/* каждая строка отдельно: справа внизу кнопки Reels, и широкой строке наверху они не мешают */
+const reads = i => { const L = (i.txt || []).length && ROWS[tkey(i)]; if (!L) return true; const z = spot(i), X = v => z.x * W + (v - i.w / 2) * z.s, Y = v => z.y * H + (v - i.h / 2) * z.s; return L.every(b => X(b[0]) > SAFE.l * W - 12 && Y(b[1]) > SAFE.t * H - 12 && Y(b[3]) < SAFE.b * H + 12 && X(b[2]) < edge(Y(b[3]) - 12) + 12); };
 /* что из элемента реально видно: по этому решаем, закрыл ли он лицо или соседа */
 const shape = (c, it) => { const b = it.k === 'fx' && INK[tkey(it)]; if (!b) return box(c, it); const z = spot(it); return { x: z.x * W + ((b[0] + b[2]) / 2 - it.w / 2) * z.s, y: z.y * H + ((b[1] + b[3]) / 2 - it.h / 2) * z.s, w: (b[2] - b[0]) * z.s, h: (b[3] - b[1]) * z.s }; };
 const box = (c, it) => it.k === 'pic' ? { x: it.x * W, y: it.y * H, w: it.w * W, h: it.w * W / it.r } : it.k === 'fx' ? (z => ({ x: z.x * W, y: z.y * H, w: it.w * z.s, h: it.h * z.s }))(spot(it)) : layout(c, it);
@@ -266,7 +267,7 @@ function raise(i) { const y = i.y, was = hides(i), few = i.k === 'pic' ? .34 : .
 /* ---------- приёмы, которые чат нарисовал кодом. Их выполняет коробка (box.js), сюда возвращается готовая картинка ---------- */
 const coded = time => R.kit ? R.items.filter(i => vis(i, time) && KIT(i).js && !Box.bad[i.ref]) : [], joinAt = time => R.kit && R.items.find(i => i.k === 'join' && vis(i, time));
 function give(i, time) {
-  const L = R.look, d = i.B - i.A, p = clamp((time - i.A) / d, 0, 1), full = i.k !== 'fx', f = full ? R.face : visage(time), z = i.x === undefined ? { x: .5, y: .5, s: 1 } : i;
+  const L = R.look, d = i.B - i.A, p = clamp((time - i.A) / d, 0, 1), full = i.k !== 'fx', f = full ? R.face : visage(time), z = { x: i.x ?? .5, y: i.y ?? .5, s: i.s || 1 };
   return { p, face: f ? full ? [f[0] * W, f[1] * H, f[2] * W, f[3] * H] : f.map((v, n) => n % 2 ? (v * H - z.y * H) / z.s + i.h / 2 : (v * W - z.x * W) / z.s + i.w / 2) : null, t: p * d, dur: d, w: full ? W : i.w, h: full ? H : i.h, txt: i.txt || [], img: i.img || [], col: { text: L.sub.fill, accent: L.hot.bg || L.hot.fill || L.sub.fill, dark: '#14161c', light: '#ffffff', ...L.col, ...i.col }, font: { main: L.sub.font, title: L.ttl.font, accent: L.hot.font || L.ttl.font, hand: L.hot.font || L.ttl.font, ...L.font }, wt: L.wt };
 }
 let pot = null;
@@ -469,7 +470,7 @@ const noise = g => g * (R.loud ? 10 ** ((R.loud + 19) / 20) : 1), level = L => t
 /* ---------- файл проверен, картинки, шрифты и приёмы загружены: собираем ролик и расставляем всё по местам ---------- */
 async function ready(T, dur, mine = []) {
   R = { id: T.id || 'ролик', video: T.video, rev: T.rev, name: T.name, dur, kit: T.kit, fonts: T.fonts, mine, loud: T.loud ?? LOUD, tone: T.tone, hush: T.hush, own: Object.keys(T.files || {}), keep: T.keep.map(x => [...x]).sort((a, b) => a[0] - b[0]), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items };
-  for (const k in INK) { delete INK[k]; delete TB[k]; } sift(); for (const r in WARN) delete WARN[r]; SEEN.clear(); R.items.forEach(dress); cutlist(); await feel(R.items); dodge();
+  for (const k in INK) { delete INK[k]; delete TB[k]; delete ROWS[k]; } sift(); for (const r in WARN) delete WARN[r]; SEEN.clear(); R.items.forEach(dress); cutlist(); await feel(R.items); dodge();
   R.items.forEach(i => i.k === 'fx' && !reads(i) && odd(`слова приёма ${i.id} (${i.ref || 'свой'}) выходят за рамку Reels, а сдвинуть его целиком нельзя: поправьте место слов в самом приёме`));
 }
 
