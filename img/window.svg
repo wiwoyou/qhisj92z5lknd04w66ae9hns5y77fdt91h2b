@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="800" viewBox="0 0 640 800">
+<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fa6e8"/><stop offset=".7" stop-color="#f8dccb"/><stop offset="1" stop-color="#fbeadd"/></linearGradient></defs>
+<rect width="640" height="800" fill="#e9dbcd"/><rect x="90" y="70" width="460" height="600" fill="#fbf6f0"/><rect x="112" y="92" width="416" height="556" fill="url(#a)"/>
+<circle cx="380" cy="360" r="62" fill="#fff6ee"/><path d="M112 470q110-70 210-16t206-26v220H112z" fill="#7d9fdc"/><path d="M112 556q120-50 230-6t186-20v118H112z" fill="#3f63b4"/>
+<rect x="312" y="92" width="16" height="556" fill="#fbf6f0"/><rect x="60" y="664" width="520" height="34" rx="6" fill="#fffaf5"/>
+<path d="M0 0h196c-6 210-26 430-112 640q-40 60-84 60zM640 0H444c6 210 26 430 112 640q40 60 84 60z" fill="#fffaf5" opacity=".94"/><g fill="none" stroke="#dcc8b6" stroke-width="6" opacity=".8"><path d="M130 0c-4 220-24 440-90 660M64 0c-2 220-16 440-50 660M510 0c4 220 24 440 90 660M576 0c2 220 16 440 50 660"/></g>
+</svg>

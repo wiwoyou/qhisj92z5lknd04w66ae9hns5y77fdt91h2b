@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Правка пальцем</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232456c7'/%3E%3Cpath d='M12 9v14l11-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#0e1524;--soft:#55617a;--band:#cfdff8;--line:#d5dfef;--tint:#edf3fc;--fill:#0e1524;--onfill:#fff;--acc:#2456c7;--onacc:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0d121c;--ink:#f0f4fb;--soft:#a9b5ca;--band:#1c2c4a;--line:#2b3851;--tint:#18233a;--fill:#f0f4fb;--onfill:#0e1524;--acc:#9dbdff;--onacc:#0e1524}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Onest,system-ui,sans-serif;overflow-x:hidden;overflow-x:clip}
+h1,h2,p,ol,dl,dd{margin:0;text-wrap:pretty}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.b{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border-radius:23px;font-size:16px;font-weight:500;background:var(--fill);color:var(--onfill);white-space:nowrap}
+.b.o{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.b:disabled{opacity:.5}
+.ed{display:grid;grid-template-rows:auto minmax(250px,1fr) auto auto auto;height:100vh;height:max(560px,min(100dvh,900px));user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.head{background:var(--band);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:10px 16px}
+h1{font-size:24px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
+#hint{grid-column:1/-1;font-size:16px;line-height:1.3;min-height:42px;display:flex;align-items:center}
+.view{background:var(--band);container-type:size;display:grid;place-items:center;padding-bottom:12px}
+#cv{width:min(100cqw - 32px,(100cqh - 12px)*.5625);aspect-ratio:9/16;border-radius:10px;touch-action:none;background:#1c2747;box-shadow:0 16px 40px -18px rgba(10,24,60,.6);cursor:grab}
+.play{display:grid;grid-template-columns:44px 1fr 56px 1fr 44px;align-items:center;padding:4px 12px;font-size:15px;text-align:center}
+.play button{min-height:48px;display:grid;place-items:center}.play button:disabled{opacity:.28}
+.play svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pl svg{width:30px;height:30px;fill:currentColor;stroke:none}
+#kd{color:var(--soft)}
+.tw{position:relative;border-block:1px solid var(--line);background:var(--tint)}
+.tw>i{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--acc);pointer-events:none;border-radius:2px}
+#tl{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;container-type:inline-size;height:92px}
+#tl::-webkit-scrollbar{display:none}
+#in{width:max-content;padding:8px 50cqw}
+.lane{position:relative;height:35px;margin-bottom:6px}
+.lane b{position:absolute;top:0;height:35px;border-radius:7px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;line-height:35px;font-weight:400;padding:0 8px;overflow:hidden;white-space:nowrap;cursor:pointer}
+.lane b.pic{background-size:auto 180%;background-position:50% 50%;color:#fff}
+.lane b.on{overflow:visible;box-shadow:inset 0 0 0 2.5px var(--acc);z-index:2}
+.lane b.on span{display:block;overflow:hidden}
+.lane b u{position:absolute;top:-4px;bottom:-4px;width:34px;touch-action:none;display:grid;place-items:center;cursor:ew-resize}
+.lane b u::after{content:"";width:9px;height:25px;border-radius:5px;background:var(--acc)}
+.lane b u:first-of-type{left:-21px}.lane b u:last-of-type{right:-21px}
+#act{display:flex;gap:6px;padding:9px 12px 12px;overflow-x:auto;scrollbar-width:none;min-height:67px}
+#act>*{flex:1 0 auto}
+.t{display:grid;place-items:center;min-height:46px;padding:0 13px;border-radius:14px;background:var(--tint);font-size:15px;font-weight:500;white-space:nowrap}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.how{padding:30px 16px 48px;display:grid;gap:18px;max-width:640px;margin:auto}
+h2{font-size:26px;line-height:1.12;font-weight:600;letter-spacing:-.02em}
+.how ol{padding:0;list-style:none;display:grid;gap:14px}
+.how li{border-top:2px solid var(--ink);padding-top:10px}
+.how li strong{display:block;font-weight:600;font-size:19px;line-height:1.25}
+dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);padding:18px;width:min(440px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:rgba(8,14,28,.62)}
+#tx{margin:12px auto auto}#tx form,#sv>div{display:grid;gap:12px}
+textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:var(--tint);border:0;border-radius:12px;padding:12px;width:100%;resize:none}
+#ch{display:flex;flex-wrap:wrap;gap:6px}#ch button{min-height:44px;padding:0 13px;border-radius:9px;background:var(--tint);font-size:17px}#ch button[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
+#sv h2{font-size:23px}.res,.res>div{display:grid;gap:12px;align-items:center}.ok .res{grid-template-columns:130px minmax(0,1fr)}#sg{white-space:normal;line-height:1.2;padding:12px 14px}
+#sv video{width:130px;border-radius:10px;background:#000;aspect-ratio:9/16;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.bar{height:8px;border-radius:8px;background:var(--tint);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+#rp{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;font-size:15px;line-height:1.35;padding:10px 12px;border-radius:12px;background:var(--tint)}#rp dt{color:var(--soft)}#rp dd{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(min-width:900px){body{display:grid;grid-template-columns:minmax(420px,520px) minmax(0,1fr)}.how{margin:0;padding:48px max(40px,5vw);align-content:start;max-width:760px}.ed{border-right:1px solid var(--line);height:100vh;position:sticky;top:0}}
+</style>
+</head>
+<body>
+<section class="ed" aria-label="Редактор ролика">
+  <div class="head">
+    <h1>Правка пальцем</h1>
+    <button class="b" id="save" disabled>Сохранить ролик</button>
+    <p id="hint" aria-live="polite">Загружаю пример</p>
+  </div>
+  <div class="view"><canvas id="cv" width="720" height="1280" role="img" aria-label="Кадр ролика. Нажмите на титр или картинку и тяните"></canvas></div>
+  <div class="play">
+    <button id="un" aria-label="Отменить"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <span id="tm">0,0</span>
+    <button id="pl" aria-label="Играть"></button>
+    <span id="kd"></span>
+    <button id="re" aria-label="Вернуть"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg></button>
+  </div>
+  <div class="tw"><div id="tl"><div id="in"><div class="lane" id="l1"></div><div class="lane" id="l2"></div></div></div><i></i></div>
+  <div id="act"></div>
+</section>
+
+<section class="how">
+  <h2>Как пользоваться</h2>
+  <ol>
+    <li><strong>Откройте свой ролик</strong>Кнопка «Свой ролик» под лентой. На айфоне лучше выбрать его из «Файлов».</li>
+    <li><strong>Поправьте пальцем</strong>Титр и картинку тяните прямо по кадру, размер меняйте кружком в углу. Время меняют края полоски на ленте, слова – кнопка «Текст».</li>
+    <li><strong>Сохраните</strong>«Сохранить ролик», потом «Сохранить на телефон». На айфоне откроется меню «Поделиться»: выберите «Сохранить видео», и ролик появится в «Фото».</li>
+  </ol>
+  <h2>Видео остаётся у вас</h2>
+  <p>Ролик собирает сам телефон, в интернет видео не уходит. Не закрывайте страницу, пока идут проценты.</p>
+  <h2>Если телефон не справился</h2>
+  <p>Скопируйте правки одной строкой и отправьте вместе с роликом тому, кто его собирал.</p>
+  <p><button class="b o" id="line">Скопировать правки строкой</button></p>
+</section>
+
+<dialog id="tx" aria-label="Текст титра"><form method="dialog">
+  <textarea id="ta" rows="3" aria-label="Текст титра"></textarea>
+  <p style="font-size:15px;color:var(--soft)">Нажмите на слово, и оно встанет на плашку</p>
+  <div id="ch"></div>
+  <button class="b" id="ok">Готово</button>
+</form></dialog>
+
+<dialog id="sv" aria-label="Сборка ролика"><div>
+  <h2 id="sh">Собираю на этом телефоне</h2>
+  <div class="bar"><i id="sb"></i></div>
+  <div class="res"><video id="sp" controls playsinline hidden></video><div>
+    <p id="ss" aria-live="polite"></p>
+    <button class="b" id="sg" hidden>Сохранить на телефон</button>
+  </div></div>
+  <dl id="rp" hidden></dl>
+  <button class="b o" id="sx">Отменить</button>
+</div></dialog>
+
+<script src="edit.js?v=1"></script>
+</body>
+</html>
