@@ -4,22 +4,27 @@
 /* эта функция целиком уезжает внутрь коробки, снаружи она не выполняется */
 const INSIDE = port => {
   const W = 1080, H = 1920, F = {}, IM = {}, FS = self.fonts || document.fonts, P = OffscreenCanvasRenderingContext2D.prototype, prop = (o, n) => Object.getOwnPropertyDescriptor(o, n);
-  const size = OffscreenCanvas.prototype, setW = prop(size, 'width').set, setH = prop(size, 'height').set, native = { drawImage: P.drawImage, setTransform: P.setTransform, createPattern: P.createPattern };
+  const size = OffscreenCanvas.prototype, setW = prop(size, 'width').set, setH = prop(size, 'height').set, native = { drawImage: P.drawImage, setTransform: P.setTransform, getTransform: P.getTransform, createPattern: P.createPattern };
   /* кадр может прийти любой величины, а код видит его ровно 1080 × 1920: k – во сколько раз настоящий больше */
   const named = (im, w, h) => { im._k = im.width / w; Object.defineProperty(im, 'width', { value: w, configurable: true }); Object.defineProperty(im, 'height', { value: h, configurable: true }); return im; };
   P.drawImage = function (im, ...a) { if (im && im._k) { if (a.length === 2) a.push(im.width, im.height); else if (a.length === 8) for (let i = 0; i < 4; i++) a[i] *= im._k; } return native.drawImage.call(this, im, ...a); };
   P.createPattern = function (im, r) { const p = native.createPattern.call(this, im, r); if (im && im._k) p.setTransform(new DOMMatrix([1 / im._k, 0, 0, 1 / im._k, 0, 0])); return p; };
   /* и холст для кода всегда в тех же единицах, на каком бы размере мы ни собирали */
-  let cv = null, c = null, k = 1, tb = null; /* tb – сюда записываем, где на холсте легли слова */
+  let cv = null, c = null, k = 1, LW = 1, LH = 1, tb = null; /* tb – сюда записываем, где на холсте легли слова */
   function canvas(w, h, lw, lh) {
     if (!cv) {
       cv = new OffscreenCanvas(w, h); c = cv.getContext('2d'); const st = (...a) => native.setTransform.call(c, ...a);
       c.setTransform = (a = 1, b = 0, q = 0, d = 1, e = 0, f = 0) => { if (typeof a === 'object') ({ a, b, c: q, d, e, f } = a); st(a * k, b * k, q * k, d * k, e * k, f * k); }; c.resetTransform = () => st(k, 0, 0, k, 0, 0);
-      for (const n of ['fillText', 'strokeText']) { const f = P[n]; c[n] = (s, x, y, ...a) => { f.call(c, s, x, y, ...a); if (!tb || c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(); for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) tb.push([(t.a * X + t.c * Y + t.e) / k, (t.b * X + t.d * Y + t.f) / k]); }; }
+      /* тень на холсте не слушает масштаб, поэтому код сам умножает её на матрицу. Матрицу отдаём тоже без k, иначе k попадёт в тень дважды и она улетит за край */
+      c.getTransform = () => new DOMMatrix([1 / k, 0, 0, 1 / k, 0, 0]).multiply(native.getTransform.call(c));
+      for (const n of ['fillText', 'strokeText']) { const f = P[n]; c[n] = (s, x, y, ...a) => {
+        f.call(c, s, x, y, ...a); if (!tb || c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(), Q = []; for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) Q.push([t.a * X + t.c * Y + t.e, t.b * X + t.d * Y + t.f]);
+        /* сами слова за краем холста, а видна только их тень: место считаем по тени */
+        const gone = [0, 1].some(i => Q.every(q => q[i] < 0) || Q.every(q => q[i] > (i ? LH : LW))), dx = gone ? c.shadowOffsetX : 0, dy = gone ? c.shadowOffsetY : 0; for (const q of Q) tb.push([q[0] + dx, q[1] + dy]); }; }
       for (const n of ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY']) { const d = prop(P, n); Object.defineProperty(c, n, { get: () => d.get.call(c) / k, set: v => d.set.call(c, v * k) }); }
     }
     setW.call(cv, w); setH.call(cv, h); /* заодно сбрасывает всё, что код мог оставить включённым */
-    Object.defineProperty(cv, 'width', { value: lw, configurable: true }); Object.defineProperty(cv, 'height', { value: lh, configurable: true }); k = w / lw; c.resetTransform();
+    Object.defineProperty(cv, 'width', { value: lw, configurable: true }); Object.defineProperty(cv, 'height', { value: lh, configurable: true }); k = w / lw; LW = lw; LH = lh; c.resetTransform();
   }
   /* случайность, которая не меняется от запуска к запуску: просмотр и готовый файл должны совпасть */
   const hash = x => { x = Math.imul(x ^ x >>> 15, 0x85EBCA6B); x = Math.imul(x ^ x >>> 13, 0xC2B2AE35); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
@@ -68,7 +73,7 @@ async function open() {
   const r = await ask({ do: 'load', kit, imgs, fonts: stock.fonts }, Object.values(imgs), 15000); Object.assign(bad, r.bad);
 }
 self.Box = {
-  bad, slow: {},
+  bad, slow: {}, inside: INSIDE, not: NOT, /* начинка и список запретов нужны и программе, которая собирает ролик в чате */
   /* kit: { номер: код }, imgs: { имя: холст }, fonts: [{ name, buf, opt }] */
   async load(s) { for (const r in bad) delete bad[r]; stock = s; for (const [r, x] of Object.entries(s.kit)) { const m = String(x).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').match(NOT); if (m) bad[r] = `в коде нельзя «${m[0].replace(/\s*=$/, '')}»`; } up = open(); try { await up; } catch (e) { for (const r in s.kit) bad[r] = bad[r] || e.message; shut(); } return bad; },
   async images(L) { if (!stock) return; Object.assign(stock.imgs, L); if (!port) return; const imgs = {}; for (const [n, c] of Object.entries(L)) imgs[n] = await createImageBitmap(c); await ask({ do: 'load', imgs }, Object.values(imgs), 8000).catch(() => {}); },

@@ -117,7 +117,7 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
 
 <dialog id="tx" aria-label="Текст титра"><form method="dialog">
   <textarea id="ta" rows="3" aria-label="Текст титра"></textarea>
-  <p id="tip" style="font-size:15px;color:var(--soft)">Нажмите на слово, и оно встанет на плашку</p>
+  <p id="tip" style="font-size:15px;color:var(--soft)">Нажмите на слово, чтобы выделить его</p>
   <div id="ch"></div>
   <button class="b" id="ok">Готово</button>
 </form></dialog>
@@ -149,8 +149,9 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <button class="b o" id="sx">Отменить</button>
 </div></dialog>
 
-<script src="box.js?v=9"></script>
-<script src="man.js?v=9"></script>
-<script src="edit.js?v=9"></script>
+<script>function lost(){var h=document.getElementById('hint'),b=document.getElementById('save');if(self.LOST)return;self.LOST=1;h.textContent='Страница загрузилась не полностью. Проверьте интернет и обновите её';b.textContent='Обновить';b.disabled=false;b.onclick=function(){location.reload()}}</script>
+<script src="box.js?v=10" onerror="lost()"></script>
+<script src="man.js?v=10" onerror="lost()"></script>
+<script src="edit.js?v=10" onerror="lost()"></script>
 </body>
 </html>
