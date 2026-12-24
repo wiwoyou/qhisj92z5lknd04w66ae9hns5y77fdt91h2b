@@ -1,0 +1,5 @@
+Sounds of this page
+
+click.wav   made for this page from scratch
+all others  SFX Kit, https://github.com/wyzowl/sfx-kit
+            CC0 1.0 Universal, public domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
