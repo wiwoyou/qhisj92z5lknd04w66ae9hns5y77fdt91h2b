@@ -10,11 +10,12 @@ const INSIDE = port => {
   P.drawImage = function (im, ...a) { if (im && im._k) { if (a.length === 2) a.push(im.width, im.height); else if (a.length === 8) for (let i = 0; i < 4; i++) a[i] *= im._k; } return native.drawImage.call(this, im, ...a); };
   P.createPattern = function (im, r) { const p = native.createPattern.call(this, im, r); if (im && im._k) p.setTransform(new DOMMatrix([1 / im._k, 0, 0, 1 / im._k, 0, 0])); return p; };
   /* и холст для кода всегда в тех же единицах, на каком бы размере мы ни собирали */
-  let cv = null, c = null, k = 1;
+  let cv = null, c = null, k = 1, tb = null; /* tb – сюда записываем, где на холсте легли слова */
   function canvas(w, h, lw, lh) {
     if (!cv) {
       cv = new OffscreenCanvas(w, h); c = cv.getContext('2d'); const st = (...a) => native.setTransform.call(c, ...a);
       c.setTransform = (a = 1, b = 0, q = 0, d = 1, e = 0, f = 0) => { if (typeof a === 'object') ({ a, b, c: q, d, e, f } = a); st(a * k, b * k, q * k, d * k, e * k, f * k); }; c.resetTransform = () => st(k, 0, 0, k, 0, 0);
+      for (const n of ['fillText', 'strokeText']) { const f = P[n]; c[n] = (s, x, y, ...a) => { f.call(c, s, x, y, ...a); if (!tb || c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(); for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) tb.push([(t.a * X + t.c * Y + t.e) / k, (t.b * X + t.d * Y + t.f) / k]); }; }
       for (const n of ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY']) { const d = prop(P, n); Object.defineProperty(c, n, { get: () => d.get.call(c) / k, set: v => d.set.call(c, v * k) }); }
     }
     setW.call(cv, w); setH.call(cv, h); /* заодно сбрасывает всё, что код мог оставить включённым */
@@ -38,7 +39,7 @@ const INSIDE = port => {
       }
       const q = m.q, tr = []; canvas(m.px, m.py, q.w, q.h); seed = [...m.ref].reduce((s, x) => Math.imul(s, 31) + x.charCodeAt(0) | 0, 7); turn = 0; now = q.t; q.rnd = rnd; q.blur = blur; q.img = (q.img || []).map(n => IM[n]).filter(Boolean);
       for (const n of ['prev', 'next', 'now']) if (m[n]) { q[n] = named(m[n], W, H); tr.push(m[n]); }
-      F[m.ref](c, q); const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp }, [bmp]);
+      tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4 }, [bmp]);
     } catch (e) { port.postMessage({ n: m.n, err: String(e && e.message || e).slice(0, 200) }); }
   };
   port.postMessage({ ready: 1 });
@@ -72,9 +73,9 @@ self.Box = {
   async load(s) { for (const r in bad) delete bad[r]; stock = s; for (const [r, x] of Object.entries(s.kit)) { const m = String(x).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').match(NOT); if (m) bad[r] = `в коде нельзя «${m[0].replace(/\s*=$/, '')}»`; } up = open(); try { await up; } catch (e) { for (const r in s.kit) bad[r] = bad[r] || e.message; shut(); } return bad; },
   async images(L) { if (!stock) return; Object.assign(stock.imgs, L); if (!port) return; const imgs = {}; for (const [n, c] of Object.entries(L)) imgs[n] = await createImageBitmap(c); await ask({ do: 'load', imgs }, Object.values(imgs), 8000).catch(() => {}); },
   /* px × py – настоящая величина картинки, q.w × q.h – единицы, в которых рисует код */
-  async draw(ref, q, px, py, pics = {}) {
+  async draw(ref, q, px, py, pics = {}, words = null) {
     if (bad[ref] || !stock || !(ref in stock.kit)) return null; try { await up; } catch (e) { return null; } if (bad[ref]) return null; const t = performance.now();
-    try { const r = await ask({ ref, q, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; return r.bmp; }
+    try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) words.tb = r.tb; return r.bmp; }
     catch (e) { if (e.message === 'коробка закрыта') return null; bad[ref] = e.message; if (e.message === 'завис') { up = open(); up.catch(() => shut()); } if (self.Box.fail) self.Box.fail(ref); return null; }
   },
   close() { stock = null; shut(); }

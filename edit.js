@@ -47,25 +47,59 @@ const plus = (A, B) => [...A, ...B].map(x => [...x]).sort((x, y) => x[0] - y[0])
 /* ---------- рисование: один и тот же код для экрана и для готового файла ---------- */
 const face = (c, w, fs, font) => { c.font = `${w} ${fs}px "${font}", system-ui, sans-serif`; };
 const place = it => it.k === 'sub' ? R.sub : it;
+/* рамка Reels: за ней кнопки, подпись и срезанные края. Слова за неё не выходят, даже если ошибся чат или их вытащили пальцем. Картинкам можно */
+const SAFE = { l: .078, r: .918, t: .129, b: .796, low: .631, lr: .798 }, edge = bottom => (bottom > SAFE.low * H + 1 ? SAFE.lr : SAFE.r) * W;
+const tame = (x, y, w, h) => { const l = SAFE.l * W, t = SAFE.t * H; y = clamp(y, t, Math.max(t, SAFE.b * H - h)); const r = edge(y + h); return [w > r - l ? (l + r - w) / 2 : clamp(x, l, r - w), y]; };
+function fence(c) { const [l, r, t, b, m, q] = [SAFE.l * W, SAFE.r * W, SAFE.t * H, SAFE.b * H, SAFE.low * H, SAFE.lr * W]; c.beginPath(); c.moveTo(l, t); c.lineTo(r, t); c.lineTo(r, m); c.lineTo(q, m); c.lineTo(q, b); c.lineTo(l, b); c.closePath(); }
+const LAID = new WeakMap(); let fontsAt = 0;
 function layout(c, it) {
-  const q = { ...R.look[it.k === 'ttl' ? 'ttl' : 'sub'], ...it.st }, p = place(it), fs = q.size * p.s, max = Math.min(q.max * p.s, .92) * W, lh = fs * q.line, hot = new Set((it.hot || []).map(clean));
-  const rows = (q.up ? it.text.toUpperCase() : it.text).split('\n').map(l => l.trim().split(/\s+/).filter(Boolean)).filter(l => l.length);
-  face(c, q.w, fs, q.font); if ('letterSpacing' in c) c.letterSpacing = (fs * (q.track || 0)).toFixed(2) + 'px';
-  const sp = c.measureText(' ').width, wide = new Map(); rows.flat().forEach(s => wide.set(s, c.measureText(s).width));
-  const wrap = m => { const lines = []; for (const l of rows) {
-    let a = [], w = 0; const end = () => { if (a.length) lines.push({ a, w }); a = []; w = 0; };
-    for (const s of l) { const k = wide.get(s), h = hot.has(clean(s)); let q = a.length ? w + sp + (a[a.length - 1].hot !== h ? fs * .13 : 0) : 0; if (a.length && q + k > m) { end(); q = 0; } a.push({ s, m: k, x: q, hot: h }); w = q + k; }
-    end();
-  } return lines; };
-  let lines = wrap(max);
-  /* перенёсся сам – делим строки поровну, чтобы внизу не висело одно слово */
-  if (lines.length > rows.length) { let lo = max * .4, hi = max; for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; if (wrap(m).length > lines.length) lo = m; else hi = m; } lines = wrap(hi); }
-  const w = Math.max(60, ...lines.map(l => l.w)), h = Math.max(1, lines.length) * lh, al = q.al || 'center';
-  let x = p.x * W - (al === 'left' ? 0 : al === 'right' ? w : w / 2), y = p.y * H - (q.va === 'top' ? 0 : q.va === 'bottom' ? h : h / 2);
-  x = w > W - 48 ? (W - w) / 2 : clamp(x, 24, W - w - 24); y = clamp(y, 0, H - h);
-  return { q, fs, lh, lines, w, h, al, x: x + w / 2, y: y + h / 2, x0: x, y0: y };
+  const q = { ...R.look[it.k === 'ttl' ? 'ttl' : 'sub'], ...it.st }, p = place(it), key = [p.x, p.y, p.s, it.text, it.hot, fontsAt].join('|'), was = LAID.get(it), set = fs => { face(c, q.w, fs, q.font); if ('letterSpacing' in c) c.letterSpacing = (fs * (q.track || 0)).toFixed(2) + 'px'; };
+  if (was && was.key === key && was.look === R.look) { set(was.fs); return was; }
+  const al = q.al || 'center', hot = new Set((it.hot || []).map(clean)), rows = (q.up ? it.text.toUpperCase() : it.text).split('\n').map(l => l.trim().split(/\s+/).filter(Boolean)).filter(l => l.length), top = SAFE.t * H, low = SAFE.b * H, m = R.look.hot;
+  let size = p.s, side = SAFE.r * W, fs, lh, lines, w, h, x, y, px, cut;
+  for (let n = 0; n < 12; n++) {
+    fs = q.size * size; lh = fs * q.line; set(fs); const pad = m.bg && hot.size ? fs * m.px : 0, l = SAFE.l * W + pad, r = side - pad; px = clamp(p.x * W, l, r);
+    const sp = c.measureText(' ').width, wide = new Map(); rows.flat().forEach(s => wide.set(s, c.measureText(s).width));
+    const wrap = m => { const lines = []; for (const l of rows) {
+      let a = [], w = 0; const end = () => { if (a.length) lines.push({ a, w }); a = []; w = 0; };
+      for (const s of l) { const k = wide.get(s), h = hot.has(clean(s)); let q = a.length ? w + sp + (a[a.length - 1].hot !== h ? fs * .13 : 0) : 0; if (a.length && q + k > m) { end(); q = 0; } a.push({ s, m: k, x: q, hot: h }); w = q + k; }
+      end();
+    } return lines; };
+    /* титры речи сбоку встают столбиком, текст по центру остаётся по центру, а то, что поставили сбоку руками, просто упирается в рамку */
+    const room = al === 'left' ? r - px : al === 'right' ? px - l : 2 * Math.min(px - l, r - px), want = q.max * p.s * W, max = Math.min(want, r - l, it.k === 'sub' || (al === 'center' && Math.abs(p.x - .5) < .02) ? Math.max(room, ...wide.values()) : r - l); cut = max < want - 8 && wrap(want).length !== wrap(max).length;
+    lines = wrap(max);
+    /* перенёсся сам – делим строки поровну, чтобы внизу не висело одно слово */
+    if (lines.length > rows.length) { let lo = max * .4, hi = max; for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; if (wrap(m).length > lines.length) lo = m; else hi = m; } lines = wrap(hi); }
+    w = Math.max(60, ...lines.map(l => l.w)); h = Math.max(1, lines.length) * lh; y = clamp(p.y * H - (q.va === 'top' ? 0 : q.va === 'bottom' ? h : h / 2), top, Math.max(top, low - h));
+    if (side > SAFE.lr * W && y + h > SAFE.low * H + 1) { side = SAFE.lr * W; continue; }
+    const k = Math.min((r - l) / w, (low - top) / h); if (k < .995) { size *= Math.max(.5, k * .99); continue; }
+    const x1 = px - (al === 'left' ? 0 : al === 'right' ? w : w / 2); x = clamp(x1, l, Math.max(l, r - w)); break;
+  }
+  const L = { q, fs, lh, lines, w, h, al, x: x + w / 2, y: y + h / 2, x0: x, y0: y, key, look: R.look }; L.moved = cut || size < p.s * .98 || Math.abs(x - (p.x * W - (al === 'left' ? 0 : al === 'right' ? w : w / 2))) > 8 || Math.abs(y - (p.y * H - (q.va === 'top' ? 0 : q.va === 'bottom' ? h : h / 2))) > 8;
+  LAID.set(it, L); return L;
 }
-const box = (c, it) => it.k === 'pic' ? { x: it.x * W, y: it.y * H, w: it.w * W, h: it.w * W / it.r } : it.k === 'fx' ? { x: it.x * W, y: it.y * H, w: it.w * it.s, h: it.h * it.s } : layout(c, it);
+/* ---------- где в приёме слова и где вообще что-то нарисовано. Смотрим по готовой картинке, размеру коробки приёма не верим ---------- */
+const TB = {}, INK = {}, tkey = i => (i.ref || i.id) + '|' + (i.txt || []).join('|');
+function track(c, seen) { for (const n of ['fillText', 'strokeText']) { const f = c[n]; c[n] = (s, x, y, ...a) => { f.call(c, s, x, y, ...a); if (c.globalAlpha < .06 || !String(s).trim()) return; const m = c.measureText(s), t = c.getTransform(); for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) seen(t.a * X + t.c * Y + t.e, t.b * X + t.d * Y + t.f); }; } return c; }
+const grow = (b, x, y) => b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y];
+async function feel(L) {
+  for (const i of L) { const key = tkey(i); if (i.k !== 'fx' || key in INK) continue; const w = 96, k = w / i.w, h = Math.max(4, Math.round(i.h * k)), c0 = document.createElement('canvas'); c0.width = w; c0.height = h; let tb = null; const c = track(c0.getContext('2d', { willReadFrequently: true }), (x, y) => { tb = grow(tb, x / k, y / k); });
+    for (const p of [.45, .65]) try { const time = i.A + (i.B > i.A ? i.B - i.A : i.dur || 2) * p;
+      if (KIT(i).js) { const o = {}, b = await Box.draw(i.ref, give({ ...i, B: i.B > i.A ? i.B : i.A + (i.dur || 2) }, time), w * 2, h * 2, {}, o); if (b) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(b, 0, 0, w, h); b.close(); } if (o.tb) { tb = grow(grow(tb, o.tb[0], o.tb[1]), o.tb[2], o.tb[3]); } }
+      else { c.setTransform(k, 0, 0, k, (i.w - W) / 2 * k, (i.h - H) / 2 * k); (KIT(i).sheet ? strip : fx)(c, { ...i, x: .5, y: .5, s: 1 }, time, 1); }
+    } catch (e) {}
+    const d = c.getImageData(0, 0, w, h).data; let ink = null; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) ink = grow(grow(ink, x / k, y / k), (x + 1) / k, (y + 1) / k); INK[key] = ink; TB[key] = tb; }
+}
+/* место приёма на экране: слова внутри рамки, рисунку вокруг них за рамку можно */
+function spot(i) {
+  const b = (i.txt || []).length ? TB[tkey(i)] : null; if (!b || (i.w * i.s > .95 * W && i.h * i.s > .95 * H)) return i;
+  const X = i.x * W, Y = i.y * H, at = s => [X + (b[0] - i.w / 2) * s, Y + (b[1] - i.h / 2) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s]; let s = i.s, [x, y, w, h] = at(s), k = Math.min(1, (edge(tame(x, y, w, h)[1] + h) - SAFE.l * W) / w, (SAFE.b - SAFE.t) * H / h);
+  if (k < .7) return i; if (k < 1) { s *= k * .995; [x, y, w, h] = at(s); } const [nx, ny] = tame(x, y, w, h); return s === i.s && Math.abs(nx - x) < .5 && Math.abs(ny - y) < .5 ? i : { x: (X + nx - x) / W, y: (Y + ny - y) / H, s };
+}
+const reads = i => { const b = (i.txt || []).length && TB[tkey(i)]; if (!b) return true; const z = spot(i), x = z.x * W + (b[0] - i.w / 2) * z.s, y = z.y * H + (b[1] - i.h / 2) * z.s, w = (b[2] - b[0]) * z.s, h = (b[3] - b[1]) * z.s, [nx, ny] = tame(x, y, w, h); return Math.abs(nx - x) < 12 && Math.abs(ny - y) < 12 && w <= edge(y + h) - SAFE.l * W + 24; };
+/* что из элемента реально видно: по этому решаем, закрыл ли он лицо или соседа */
+const shape = (c, it) => { const b = it.k === 'fx' && INK[tkey(it)]; if (!b) return box(c, it); const z = spot(it); return { x: z.x * W + ((b[0] + b[2]) / 2 - it.w / 2) * z.s, y: z.y * H + ((b[1] + b[3]) / 2 - it.h / 2) * z.s, w: (b[2] - b[0]) * z.s, h: (b[3] - b[1]) * z.s }; };
+const box = (c, it) => it.k === 'pic' ? { x: it.x * W, y: it.y * H, w: it.w * W, h: it.w * W / it.r } : it.k === 'fx' ? (z => ({ x: z.x * W, y: z.y * H, w: it.w * z.s, h: it.h * z.s }))(spot(it)) : layout(c, it);
 function rr(c, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 const shade = (c, s, F) => { c.shadowColor = s ? s[0] : 'transparent'; c.shadowBlur = s ? F * s[1] * c.getTransform().a : 0; };
 function text(c, it) {
@@ -79,15 +113,16 @@ function text(c, it) {
 }
 /* приёмы лежат в шаблоне один раз, в kit. На ленте только место и то, что отличается */
 const KIT = i => i.ref && R.kit && R.kit[i.ref] || {}, copy = x => JSON.parse(JSON.stringify(x));
-const dress = i => { const b = KIT(i); for (const n of ['w', 'h', 'txt', 'img', 'col', 'snd', 'dur']) if (i[n] === undefined && b[n] !== undefined) i[n] = copy(b[n]); if (i.k === 'fx') { i.x ??= .5; i.y ??= .5; i.s ??= 1; } return i; };
+const dress = i => { const b = KIT(i); for (const n of ['w', 'h', 'txt', 'img', 'col', 'snd', 'dur']) if (i[n] === undefined && b[n] !== undefined) i[n] = copy(b[n]); if (i.k === 'fx') { i.x ??= b.x ?? .5; i.y ??= b.y ?? .5; i.s ??= 1; } return i; };
 /* приём собран из пяти деталей: плашка, текст, число, картинка, линия. У каждой есть начало, длина и откуда она выезжает */
 const EASE = { out: p => 1 - (1 - p) ** 3, back: p => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2, line: p => p };
-function fx(c, it, time) {
-  const e = time - it.A, G = give(it, time), as = v => typeof v === 'string' && v[0] === '@' ? G.col[v.slice(1)] ?? G.font[v.slice(1)] ?? '#fff' : v; c.save(); c.translate(it.x * W, it.y * H); c.scale(it.s, it.s); c.translate(-it.w / 2, -it.h / 2); if ('letterSpacing' in c) c.letterSpacing = '0px';
+function fx(c, it, time, raw) {
+  const z = raw ? it : spot(it);
+  const e = time - it.A, G = give(it, time), as = v => typeof v === 'string' && v[0] === '@' ? G.col[v.slice(1)] ?? G.font[v.slice(1)] ?? '#fff' : v; c.save(); c.translate(z.x * W, z.y * H); c.scale(z.s, z.s); c.translate(-it.w / 2, -it.h / 2); if ('letterSpacing' in c) c.letterSpacing = '0px';
   for (const l of it.L || KIT(it).L || []) {
     const at = l.when === undefined ? l.at || 0 : Math.max(0, out(l.when) - it.A); if (e < at - .001) continue;
     const p = l.dur ? EASE[l.ease || 'out'](clamp((e - at) / l.dur, 0, 1)) : 1, v = (k, d) => mix((l.from || {})[k] ?? l[k] ?? d, (l.to || {})[k] ?? l[k] ?? d, p);
-    c.save(); c.translate(l.x + v('dx', 0), l.y + v('dy', 0)); c.rotate(v('rot', 0) * Math.PI / 180); const z = Math.max(.001, v('k', 1)); c.scale(z, z); c.globalAlpha = clamp(v('o', 1), 0, 1);
+    c.save(); c.translate(l.x + v('dx', 0), l.y + v('dy', 0)); c.rotate(v('rot', 0) * Math.PI / 180); const big = Math.max(.001, v('k', 1)); c.scale(big, big); c.globalAlpha = clamp(v('o', 1), 0, 1);
     if (l.t === 'rect') { const w = v('w', 100), h = v('h', 100); if (w > .5) { c.fillStyle = as(l.fill); rr(c, l.al === 'left' ? 0 : -w / 2, -h / 2, w, h, l.r || 0); c.fill(); } }
     const im = l.t === 'img' && IMG[l.slot === undefined ? l.src : (it.img || [])[l.slot]]; if (im) { if (l.r) { rr(c, -l.w / 2, -l.h / 2, l.w, l.h, l.r); c.clip(); } fit(c, im, im.width, im.height, -l.w / 2, -l.h / 2, l.w, l.h); }
     if (l.t === 'text' || l.t === 'num') { const s = l.slot === undefined ? l.text : it.txt[l.slot]; face(c, l.w || 400, l.size, as(l.font) || R.look.sub.font); c.textAlign = l.al || 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = as(l.fill) || '#fff'; shade(c, l.sh, l.size); c.fillText(l.t === 'num' ? (s || '{n}').replace('{n}', Math.round(v('n', 0)).toLocaleString('ru-RU')) : s || '', 0, l.size * .35); }
@@ -97,9 +132,10 @@ function fx(c, it, time) {
   c.restore();
 }
 /* движущаяся картинка: все её кадры лежат на одном листе с прозрачным фоном */
-function strip(c, it, time) {
+function strip(c, it, time, raw) {
+  const z = raw ? it : spot(it);
   const s = KIT(it).sheet, im = IMG[s.src]; if (!im) return; const n = Math.floor((time - it.A) * (s.fps || 15) + 1e-6), f = s.loop ? n % s.n : Math.min(n, s.n - 1), w = im.width / s.cols, h = im.height / Math.ceil(s.n / s.cols);
-  c.drawImage(im, f % s.cols * w, Math.floor(f / s.cols) * h, w, h, it.x * W - it.w * it.s / 2, it.y * H - it.h * it.s / 2, it.w * it.s, it.h * it.s);
+  c.drawImage(im, f % s.cols * w, Math.floor(f / s.cols) * h, w, h, z.x * W - it.w * z.s / 2, z.y * H - it.h * z.s / 2, it.w * z.s, it.h * z.s);
 }
 function fit(c, im, iw, ih, x, y, w, h, z = 1, ax = .5, ay = .5) { const k = Math.max(w / iw, h / ih) * z, sw = w / k, sh = h / k; c.drawImage(im, Math.max(0, iw - sw) * ax, Math.max(0, ih - sh) * ay, sw, sh, x, y, w, h); }
 const vis = (it, time = t) => time >= it.A - .001 && time < it.B - .001;
@@ -116,15 +152,15 @@ function footage(c, time, bg) {
 function frame(c, time, bg, made = {}) {
   if (made.bg) c.drawImage(made.bg, 0, 0, W, H); else footage(c, time, bg);
   R.items.filter(i => !ONVIDEO.has(i.k) && vis(i, time)).sort((a, b) => (a.z ?? Z[a.k] ?? 3) - (b.z ?? Z[b.k] ?? 3)).forEach(i => {
-    if (i.k === 'fx') { const b = KIT(i); if (b.js) made[i.id] && c.drawImage(made[i.id], i.x * W - i.w * i.s / 2, i.y * H - i.h * i.s / 2, i.w * i.s, i.h * i.s); else b.sheet ? strip(c, i, time) : fx(c, i, time); } else if (i.k !== 'pic') text(c, i);
+    if (i.k === 'fx') { const b = KIT(i); if (b.js) { const z = spot(i); made[i.id] && c.drawImage(made[i.id], z.x * W - i.w * z.s / 2, z.y * H - i.h * z.s / 2, i.w * z.s, i.h * z.s); } else b.sheet ? strip(c, i, time) : fx(c, i, time); } else if (i.k !== 'pic') text(c, i);
     else if (IMG[i.src]) fit(c, IMG[i.src], IMG[i.src].width, IMG[i.src].height, i.x * W - i.w * W / 2, i.y * H - i.w * W / i.r / 2, i.w * W, i.w * W / i.r);
   });
 }
 /* ---------- приёмы, которые чат нарисовал кодом. Их выполняет коробка (box.js), сюда возвращается готовая картинка ---------- */
 const coded = time => R.kit ? R.items.filter(i => vis(i, time) && KIT(i).js && !Box.bad[i.ref]) : [], joinAt = time => R.kit && R.items.find(i => i.k === 'join' && vis(i, time));
 function give(i, time) {
-  const L = R.look, d = i.B - i.A, p = clamp((time - i.A) / d, 0, 1), full = i.k !== 'fx';
-  return { p, t: p * d, dur: d, w: full ? W : i.w, h: full ? H : i.h, txt: i.txt || [], img: i.img || [], col: { text: L.sub.fill, accent: L.hot.bg || L.hot.fill || L.sub.fill, dark: '#14161c', light: '#ffffff', ...L.col, ...i.col }, font: { main: L.sub.font, title: L.ttl.font, accent: L.hot.font || L.ttl.font } };
+  const L = R.look, d = i.B - i.A, p = clamp((time - i.A) / d, 0, 1), full = i.k !== 'fx', f = R.face, z = i.x === undefined ? { x: .5, y: .5, s: 1 } : i;
+  return { p, face: f ? full ? [f[0] * W, f[1] * H, f[2] * W, f[3] * H] : f.map((v, n) => n % 2 ? (v * H - z.y * H) / z.s + i.h / 2 : (v * W - z.x * W) / z.s + i.w / 2) : null, t: p * d, dur: d, w: full ? W : i.w, h: full ? H : i.h, txt: i.txt || [], img: i.img || [], col: { text: L.sub.fill, accent: L.hot.bg || L.hot.fill || L.sub.fill, dark: '#14161c', light: '#ffffff', ...L.col, ...i.col }, font: { main: L.sub.font, title: L.ttl.font, accent: L.hot.font || L.ttl.font, hand: L.hot.font || L.ttl.font, ...L.font } };
 }
 let pot = null;
 function plate(time, im, px) { const h = Math.round(px * H / W); if (!pot || pot.width !== px) pot = new OffscreenCanvas(px, h); const c = pot.getContext('2d', { alpha: false }); c.setTransform(px / W, 0, 0, px / W, 0, 0); footage(c, time, im); return pot.transferToImageBitmap(); }
@@ -152,10 +188,10 @@ function show(at, bg, made) {
   cx.setTransform(SC, 0, 0, SC, 0, 0); frame(cx, at, bg, made);
   if (!playing && solid(sel)) {
     const b = box(cx, sel), m = pad(sel), k = knob(sel);
-    if (g && g.m === 'move' && g.n) {
-      cx.strokeStyle = cx.fillStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 4; cx.setLineDash([18, 16]); cx.beginPath(); cx.moveTo(0, H * .83); cx.lineTo(W, H * .83); cx.stroke(); cx.setLineDash([]);
-      cx.font = '500 38px Onest, system-ui, sans-serif'; cx.textAlign = 'left'; cx.shadowColor = 'rgba(0,0,0,.6)'; cx.shadowBlur = 10; cx.fillText('ниже кнопки и подпись Reels', 40, H * .83 + 52); cx.shadowBlur = 0;
-      if (Math.abs(b.x - W / 2) < 1) { cx.strokeStyle = LINE; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(W / 2, 0); cx.lineTo(W / 2, H); cx.stroke(); }
+    if (g && g.n && (g.m === 'move' || sel.k !== 'pic')) {
+      cx.strokeStyle = cx.fillStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 4; cx.setLineDash([18, 16]); fence(cx); cx.stroke(); cx.setLineDash([]);
+      cx.font = '500 38px Onest, system-ui, sans-serif'; cx.textAlign = 'left'; cx.shadowColor = 'rgba(0,0,0,.6)'; cx.shadowBlur = 10; cx.fillText('ниже кнопки и подпись Reels', SAFE.l * W, H * SAFE.b + 52); cx.shadowBlur = 0;
+      if (g.m === 'move' && Math.abs(b.x - W / 2) < 1) { cx.strokeStyle = LINE; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(W / 2, 0); cx.lineTo(W / 2, H); cx.stroke(); }
     }
     cx.lineWidth = 4 * U; cx.strokeStyle = 'rgba(36,86,199,.95)'; rr(cx, b.x - b.w / 2 - m, b.y - b.h / 2 - m, b.w + 2 * m, b.h + 2 * m, 16); cx.stroke(); cx.lineWidth = 1.6 * U; cx.strokeStyle = '#fff'; cx.stroke();
     cx.beginPath(); cx.arc(k.x, k.y, 12 * U, 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 2.4 * U; cx.strokeStyle = LINE; cx.stroke();
@@ -172,6 +208,11 @@ const resize = (it, v) => { if (it.k === 'pic') it.w = clamp(v, .12, 1); else pl
 const near = (it, p, m, min = 0) => { const b = box(cx, it); return Math.abs(p.x - b.x) < Math.max(b.w / 2 + m, min) && Math.abs(p.y - b.y) < Math.max(b.h / 2 + m, min); };
 function under(p) { const L = R.items.filter(solid).reverse(), T = L.filter(i => i.k !== 'pic'), C = L.filter(i => i.k === 'pic'); const a = [...T.filter(i => near(i, p, 14)), ...C.filter(i => near(i, p, 0))]; return a.length ? a : [T.find(i => near(i, p, 80)) || C.find(i => near(i, p, 40))].filter(Boolean); }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+/* упёрлись в рамку: в правках остаётся то место, которое видно, а не то, куда ушёл палец */
+function settle(it) {
+  if (it.k === 'pic') return; if (it.k === 'fx') { const z = spot(it); if (z !== it) Object.assign(it, { x: z.x, y: z.y, s: z.s }); return; }
+  const L = layout(cx, it), p = place(it); if (L.moved) Object.assign(p, { x: (L.al === 'left' ? L.x0 : L.al === 'right' ? L.x0 + L.w : L.x) / W, y: (L.q.va === 'top' ? L.y0 : L.q.va === 'bottom' ? L.y0 + L.h : L.y) / H, s: L.fs / L.q.size });
+}
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} if (playing) stop(); const p = at(e); P.set(e.pointerId, p);
   if (P.size === 2 && solid(sel)) { const [a, b] = [...P.values()]; if (!(g && g.n)) keep(); g = { m: 'pinch', d: dist(a, b), s: size(sel), n: 1 }; return; }
@@ -183,10 +224,10 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (!P.has(e.pointerId) || !g || !sel) return; const p = at(e); P.set(e.pointerId, p);
   if (!g.n) { if (g.m === 'move' && dist(p, g.p) < 16) return; keep(); g.n = 1; }
-  if (g.m === 'move') { let d = (p.x - g.p.x) / W; if (Math.abs(g.c + d - .5) < .014) d = .5 - g.c; Object.assign(place(sel), { x: clamp(g.o.x + d, .02, .98), y: clamp(g.o.y + (p.y - g.p.y) / H, .02, .98) }); }
+  if (g.m === 'move') { let d = (p.x - g.p.x) / W; if (Math.abs(g.c + d - .5) < .014) d = .5 - g.c; Object.assign(place(sel), { x: clamp(g.o.x + d, .02, .98), y: clamp(g.o.y + (p.y - g.p.y) / H, .02, .98) }, sel.k === 'pic' ? {} : { s: g.o.s }); }
   else if (g.m === 'size') resize(sel, g.s * dist(p, g.c) / g.d);
   else if (P.size === 2) { const [a, b] = [...P.values()]; resize(sel, g.s * dist(a, b) / g.d); }
-  paint();
+  settle(sel); paint();
 });
 for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => {
   P.delete(e.pointerId); if (P.size) return; const was = g; g = null; if (was && was.n) return changed();
@@ -197,7 +238,7 @@ for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => {
 let lock = 0; const TL = $('tl'), BOW = '<svg viewBox="0 0 24 24"><path d="M4 6l8 6-8 6zM20 6l-8 6 8 6z" fill="currentColor"/></svg>', SCI = '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.100 15.900M14.500 14.500L20 20M8.100 8.100L12 12"/></svg>';
 const joined = j => R.items.find(i => i.k === 'join' && i.j === j && i.B > i.A);
 const gaps = () => { const L = R.keep.slice(1).map((k, i) => [i + 1, R.keep[i][1], k[0]]).filter(([j, a, b]) => b - a > .02 || joined(j) || moves().length), d = V ? V.dur : R.dur || 0; if (d && R.keep[0][0] > .3) L.unshift([0, 0, R.keep[0][0]]); if (d && d - R.keep[R.keep.length - 1][1] > .3) L.push([R.keep.length, R.keep[R.keep.length - 1][1], d]); return L; };
-const name = i => i.k === 'cam' ? 'наезд' : ONVIDEO.has(i.k) || i.k === 'fx' ? (i.txt || []).join(' ') || i.name || KIT(i).name || 'эффект' : i.text.replace(/\n/g, ' ');
+const name = i => i.k === 'cam' ? 'наезд' : ONVIDEO.has(i.k) || i.k === 'fx' ? (i.txt || []).join(' ') || i.name || KIT(i).name || 'приём' : i.text.replace(/\n/g, ' ');
 /* из чего можно выбрать: всё, что чат положил в kit, даже если в этом ролике оно нигде не стоит. Свои приёмы человека (p01, p02…) идут первыми */
 const kinds = f => Object.entries(R.kit || {}).filter(([r, x]) => f(x.k) && !(x.js && Box.bad[r])).sort((a, b) => /^p\d/.test(b[0]) - /^p\d/.test(a[0]));
 const moves = () => kinds(k => k === 'join'), tricks = () => kinds(k => k !== 'join');
@@ -248,13 +289,13 @@ async function change(ref) {
   const cur = joined(joint), at = K[joint].at; keep(); R.items = R.items.filter(i => i !== cur); if (ref) R.items.push(dress({ id: cur ? cur.id : 'u' + ++ids, k: 'join', at: cur ? cur.at : K[joint].a, ref, ...(cur && cur.from !== undefined ? { from: cur.from } : {}) }));
   changed(); seek(Math.max(0, at - .8)); until = Math.min(len, at + .9); play();
 }
-/* то же с остальными эффектами. Новый встаёт туда, где стоит синяя линия, замена остаётся на своём месте */
+/* то же с остальными приёмами. Новый встаёт туда, где стоит синяя линия, замена остаётся на своём месте */
 const digits = s => /^[\d\s.,|%+-]+$/.test(s);
 async function put(ref) {
   const cur = sel, b = R.kit[ref]; if (cur && cur.ref === ref) return run(cur);
   if (!ref) { keep(); R.items = R.items.filter(i => i !== cur); sel = menu = null; return changed(); }
   await fetchLater(uses(b));
-  /* картинки для эффекта берём из ролика: сначала те, что стоят рядом по времени. Нет ни одной – просим выбрать */
+  /* картинки для приёма берём из ролика: сначала те, что стоят рядом по времени. Нет ни одной – просим выбрать */
   const need = (b.img || []).length; let have = []; if (need) {
     have = [...new Set([...(cur && cur.img || []), ...R.items.filter(i => i.k === 'pic').sort((x, y) => Math.abs(x.A - t) - Math.abs(y.A - t)).map(i => i.src), ...b.img])].filter(n => IMG[n]);
     if (!have.length) return pick('image/*', async f => { const [id] = await mineImg(f); b.img = b.img.map(() => id); await put(ref); });
@@ -264,9 +305,9 @@ async function put(ref) {
   if (need) it.img = b.img.map((n, i) => have[i % have.length]);
   if (b.k === 'fx') Object.assign(it, cur && cur.k === 'fx' ? { x: cur.x, y: cur.y, s: cur.s } : { x: b.x ?? .5, y: b.y ?? .74, s: 1 });
   if (b.k === 'cam') { const f = R.face || [.3, .15, .7, .45]; Object.assign(it, { z: b.z || 1.2, in: b.in || .16, x: +((f[0] + f[2]) / 2).toFixed(3), y: +((f[1] + f[3]) / 2).toFixed(3) }, b.ease ? { ease: b.ease } : {}); }
-  /* свои слова переходят в новый эффект, если они ему подходят: число к числу, фраза к фразе */
+  /* свои слова переходят в новый приём, если они ему подходят: число к числу, фраза к фразе */
   if (cur && cur.txt && b.txt && !same(cur.txt, KIT(cur).txt) && cur.txt.length === b.txt.length && b.txt.every((x, i) => digits(x) === digits(cur.txt[i]))) it.txt = [...cur.txt];
-  dress(it); if (cur) R.items[R.items.indexOf(cur)] = it; else R.items.push(it); sel = it; menu = it.id; cutlist(); if (it.k === 'fx' && !(cur && cur.k === 'fx') && b.y === undefined) free(it); changed(); run(it); check(ref);
+  dress(it); if (cur) R.items[R.items.indexOf(cur)] = it; else R.items.push(it); sel = it; menu = it.id; cutlist(); await feel([it]); if (it.k === 'fx' && !(cur && cur.k === 'fx')) free(it); changed(); run(it); check(ref);
 }
 function run(it) { seek(Math.max(0, it.A - .6)); until = Math.min(len, it.B + .4); play(); }
 
@@ -327,12 +368,12 @@ const sick = L => R.items.find(i => i.ref && L[i.ref]);
 function hints() {
   const q = joint !== null && gaps().find(x => x[0] === joint), said = q && R.items.filter(i => i.k === 'sub' && i.a + i.b > 2 * q[1] && i.a + i.b < 2 * q[2]).map(name).join(' ');
   const tr = q && joined(joint); $('hint').textContent = zone ? 'Потяните края полосы. Всё внутри исчезнет вместе со звуком' : tr ? `Переход «${name(tr)}», ${f1(tr.B - tr.A)} с. Его можно заменить или убрать` : q && q[2] - q[1] <= .02 ? 'Здесь стык двух кусков. Можно поставить переход' : q ? `Здесь вырезано ${f1(q[2] - q[1])} с` + (said ? `: «${said.length > 60 ? said.slice(0, 58).trim() + '…' : said}»` : '')
-    : sel && Box.bad[sel.ref] ? `Эффект «${KIT(sel).name || ''}» не запустился. Скопируйте правки внизу страницы и отправьте чату`
-    : menu === 'add' && !sel ? 'Выберите эффект. Он встанет туда, где сейчас синяя линия' : sel && menu === sel.id ? `Эффект «${KIT(sel).name || ''}». Нажмите другой, чтобы сравнить`
-    : sel && sel.id === fresh ? 'Новый титр в рамке. Тяните рамку пальцем, кружок в углу меняет размер' : (V || R.id) && sel ? (sel.k === 'sub' ? 'Тяните рамку: двигаются все титры сразу. Размер – кружок в углу' : sel.k === 'cam' ? 'Здесь камера наезжает на лицо' : sel.k === 'shot' ? `Эффект «${name(sel)}» на самом видео` : sel.lock ? 'Это эффект на весь кадр' : 'Тяните рамку пальцем, кружок в углу меняет размер')
-    : sick(Box.bad) ? `Эффект «${KIT(sick(Box.bad)).name || ''}» не запустился. Скопируйте правки внизу страницы и отправьте чату`
-    : sick(WARN) ? `В эффекте «${KIT(sick(WARN)).name || ''}» есть ошибка. Скопируйте правки внизу страницы и отправьте чату`
-    : note ? note : TRY && !R.id ? V ? 'Эффекты стоят на ленте. Нажмите на любой: его можно заменить' : 'Эффекты стоят на ленте. Посмотрите их на своём видео: «Открыть»'
+    : sel && Box.bad[sel.ref] ? `Приём «${KIT(sel).name || ''}» не запустился. Скопируйте правки внизу страницы и отправьте чату`
+    : menu === 'add' && !sel ? 'Выберите приём. Он встанет туда, где сейчас синяя линия' : sel && menu === sel.id ? `Приём «${KIT(sel).name || ''}». Нажмите другой, чтобы сравнить`
+    : sel && sel.id === fresh ? 'Новый титр в рамке. Тяните рамку пальцем, кружок в углу меняет размер' : (V || R.id) && sel ? (sel.k === 'sub' ? 'Тяните рамку: двигаются все титры сразу. Размер – кружок в углу' : sel.k === 'cam' ? 'Здесь камера наезжает на лицо' : sel.k === 'shot' ? `Приём «${name(sel)}» на самом видео` : sel.lock ? 'Это приём на весь кадр' : 'Тяните рамку пальцем, кружок в углу меняет размер')
+    : sick(Box.bad) ? `Приём «${KIT(sick(Box.bad)).name || ''}» не запустился. Скопируйте правки внизу страницы и отправьте чату`
+    : sick(WARN) ? `В приёме «${KIT(sick(WARN)).name || ''}» есть ошибка. Скопируйте правки внизу страницы и отправьте чату`
+    : note ? note : TRY && !R.id ? V ? 'Приёмы стоят на ленте. Нажмите на любой: его можно заменить' : 'Приёмы стоят на ленте. Посмотрите их на своём видео: «Открыть»'
     : V ? (V.long ? 'Взял первые 3 минуты. ' : '') + 'Нажмите на титр и двигайте. Ножницы на ленте возвращают вырезанное' : R.id ? 'Шаблон открыт. Осталось выбрать видео: «Открыть»'
     : ['Здесь две ошибки. Первая: чашка залезла на лицо. Потяните её пальцем вниз', 'Вторая: в титре «тишене». Нажмите на него, потом на «Текст»', 'Обе исправлены. Включите ролик или сохраните: соберёт его сам телефон'][HOT()];
 }
@@ -342,15 +383,19 @@ function acts() {
   const B = (k, n, l) => `<button class="t" data-k="${k}"${l ? ` aria-label="${l}"` : ''}>${n}</button>`, q = joint !== null && gaps().find(x => x[0] === joint), sized = sel && !ONVIDEO.has(sel.k) && !sel.lock, mv = q && joint && joint < K.length ? moves() : [], cur = q && joined(joint), T = (r, n, on, k = 'tr') => `<button class="t" data-k="${k}" data-r="${r}" aria-pressed="${on}">${esc(n)}</button>`;
   const fxs = tricks(), list = fxs.length && !zone && !q && (sel ? menu === sel.id : menu === 'add'); $('act').classList.toggle('five', !!fxs.length && !zone && !q && !sel && !list);
   $('act').innerHTML = zone ? B('no', '✕', 'Не вырезать') + B('zok', `Вырезать ${f1(zone.b - zone.a)} с`) : q ? B('no', '✕', 'Закрыть') + (q[2] - q[1] > .02 ? B('jok', `Вернуть ${f1(q[2] - q[1])} с`) : '') + (mv.length ? T('', 'Без перехода', !cur) + mv.map(([r, x]) => T(esc(r), x.name || r, !!cur && cur.ref === r)).join('') : '') + (cur ? B('sh', '−', 'Короче') + B('lo', '+', 'Длиннее') : '')
-    : list ? B('no', '✕', 'Закрыть список') + (sel && (sel.txt || []).length ? B('text', 'Текст') : '') + (sel ? T('', 'Без эффекта', false, 'ef') : '') + fxs.map(([r, x]) => T(esc(r), x.name || r, !!sel && sel.ref === r, 'ef')).join('')
-    : !sel ? B('open', 'Открыть') + B('ttl', '+ Титр') + B('pic', '+ Фото') + (fxs.length ? B('fx', '+ Эффект') : '') + B('cut', 'Вырезать')
+    : list ? B('no', '✕', 'Закрыть список') + (sel && (sel.txt || []).length ? B('text', 'Текст') : '') + (sel ? T('', 'Без приёма', false, 'ef') : '') + fxs.map(([r, x]) => T(esc(r), x.name || r, !!sel && sel.ref === r, 'ef')).join('')
+    : !sel ? B('open', 'Открыть') + B('ttl', '+ Титр') + B('pic', '+ Фото') + (fxs.length ? B('fx', '+ Приём') : '') + B('cut', 'Вырезать')
     : B('no', '✕', 'Снять выделение') + (sel.k === 'pic' || (sel.img || []).length ? B('swap', 'Фото') : '') + (sel.k !== 'pic' && sel.k !== 'cam' && (sel.text !== undefined || (sel.txt || []).length) ? B('text', 'Текст') : '') + (sel.col ? B('col', 'Цвет') : '') + (sized ? sel.k === 'pic' ? B('less', '−', 'Меньше') + B('more', '+', 'Больше') : B('less', 'А−', 'Меньше') + B('more', 'А+', 'Больше') : '') + (sel.k === 'pic' ? B('snd', SPK(sel.snd), sel.snd ? 'Убрать звук' : 'Вернуть звук') : '') + (sel.ref && fxs.length > 1 ? B('fxs', 'Заменить') : '') + B('del', 'Убрать'); const on = $('act').querySelector('[aria-pressed=true]'); $('act').scrollLeft = on && !zone ? Math.max(0, on.offsetLeft + on.offsetWidth + 40 - $('act').clientWidth) : 0;
 }
-/* новый титр ставим туда, где он ничего не закроет */
-function free(it) {
-  const L = R.items.filter(i => i !== it && solid(i)).map(i => box(cx, i)), f = R.face; if (f) L.push({ x: (f[0] + f[2]) / 2 * W, y: (f[1] + f[3]) / 2 * H, w: (f[2] - f[0]) * W, h: (f[3] - f[1]) * H }); let best = 1e12, y0 = .16;
-  for (const y of [.16, .11, .22, .78, .7, .62, .3, .5]) { it.y = y; const b = box(cx, it); let s = 0; for (const o of L) s += Math.max(0, (b.w + o.w) / 2 + 30 - Math.abs(b.x - o.x)) * Math.max(0, (b.h + o.h) / 2 + 30 - Math.abs(b.y - o.y)); if (s < best - 1) { best = s; y0 = y; } } it.y = y0;
+/* ставим туда, где не закрыты лицо, титры и картинки, и как можно ближе к обычному месту */
+const over = (a, b, m = 0) => Math.max(0, (a.w + b.w) / 2 + m - Math.abs(a.x - b.x)) * Math.max(0, (a.h + b.h) / 2 + m - Math.abs(a.y - b.y)), head = () => { const f = R.face; return f && { x: (f[0] + f[2]) / 2 * W, y: (f[1] + f[3]) / 2 * H, w: (f[2] - f[0]) * W, h: (f[3] - f[1]) * H }; };
+function free(it, home = [it.x ?? .5, it.y ?? .16]) {
+  const L = R.items.filter(i => i !== it && !ONVIDEO.has(i.k) && i.A < it.B - .1 && i.B > it.A + .1).map(i => shape(cx, i)), f = head(); let best = Infinity, at = home;
+  for (const x of [home[0], .5, .3, .7]) for (let y = home[1], n = 0; n < 40; n++, y = home[1] + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * .035) { if (y < .1 || y > .9) continue; it.x = x; it.y = y; const b = shape(cx, it); let e = 45 * Math.hypot(b.x - home[0] * W, b.y - home[1] * H); if (f) e += 3 * over(b, f); for (const o of L) e += over(b, o, 24); if (e < best - 1) { best = e; at = [b.x / W + (x - b.x / W), y]; } }
+  [it.x, it.y] = at; settle(it);
 }
+/* приём стоит на своём обычном месте, а там лицо: двигаем. Место, которое выбрал человек или назвал чат, не трогаем */
+function dodge() { const f = head(); if (!f) return; for (const i of R.items) { const b = KIT(i); if (i.k !== 'fx' || !i.ref || i.w * i.s > .95 * W || Math.abs(i.x - (b.x ?? .5)) > .005 || Math.abs(i.y - (b.y ?? .5)) > .005 || over(shape(cx, i), f) < .03 * f.w * f.h) continue; free(i); odd(`приём «${b.name || i.ref}» на обычном месте закрывал лицо, страница сдвинула его на ${Math.round(i.y * 100)} % высоты`); } }
 const span = o => { const a = Math.min(t, Math.max(0, len - 1)), b = Math.min(len, a + 2.5); return I(o.k, src(a), b >= len - .001 ? K[K.length - 1].b : src(b), o); };
 $('act').onclick = e => {
   const b = e.target.closest('[data-k]'); if (!b) return; if (playing) stop(); const k = b.dataset.k;
@@ -365,7 +410,7 @@ $('act').onclick = e => {
   if (k === 'tr') { change(b.dataset.r); if (b.dataset.r) check(b.dataset.r); }
   if (k === 'sh' || k === 'lo') { const c = joined(joint), at = K[joint].at; keep(); c.dur = clamp(Math.round(((c.dur || .4) + (k === 'lo' ? .1 : -.1)) * 10) / 10, .2, 1.5); changed(); seek(Math.max(0, at - .8)); until = Math.min(len, at + .9); play(); }
   if (k === 'col') { const i = document.createElement('input'), n = 'accent' in sel.col ? 'accent' : Object.keys(sel.col)[0], it = sel; i.type = 'color'; i.value = it.col[n]; i.style.cssText = 'position:absolute;opacity:0;width:1px;height:1px'; document.body.append(i); let on = false; i.oninput = () => { if (!on) { keep(); on = true; } it.col[n] = i.value; paint(); }; i.onchange = () => { i.remove(); if (on) changed(); }; i.click(); }
-  if (k === 'less' || k === 'more') { keep(); resize(sel, size(sel) * (k === 'more' ? 1.08 : 1 / 1.08)); changed(); }
+  if (k === 'less' || k === 'more') { keep(); resize(sel, size(sel) * (k === 'more' ? 1.08 : 1 / 1.08)); settle(sel); changed(); }
   if (k === 'del') { keep(); R.items = R.items.filter(i => i !== sel); sel = null; changed(); }
   if (k === 'snd') { keep(); sel.snd = sel.snd ? null : SNAP; changed(); }
   if (k === 'text') sheet();
@@ -455,7 +500,7 @@ function tidy(T) {
 /* последняя проверка: рисуем каждый элемент по одному на крошечном холсте. Что не рисуется, в ролик не попадёт и просмотр не уронит */
 function sift() {
   const c0 = document.createElement('canvas'); c0.width = 54; c0.height = 96; const c = c0.getContext('2d'), all = R.items; cutlist();
-  const good = all.filter(i => { if (i.k === 'pic') { const im = IMG[i.src]; if (!im) { odd(`картинка «${i.src}» не приложена`, 1); return false; } if (!(i.r > 0)) i.r = im.width / im.height; } if (i.k === 'join' || i.k === 'shot') return true; R.items = [i]; try { c.setTransform(.05, 0, 0, .05, 0, 0); if (i.k !== 'cam') box(c, i); frame(c, (i.A + i.B) / 2, null); return true; } catch (e) { odd(`${i.id} не рисуется: ${e.message}`, 1); return false; } });
+  const good = all.filter(i => { if (i.k === 'pic') { const im = IMG[i.src]; if (!im) { odd(`картинка «${i.src}» не приложена`, 1); return false; } if (!(i.r > 0)) i.r = im.width / im.height; } if (i.k === 'join' || i.k === 'shot') return true; R.items = [i]; try { c.setTransform(.05, 0, 0, .05, 0, 0); if (i.k !== 'cam') box(c, i); frame(c, (i.A + i.B) / 2, null); if ('ttl cap'.includes(i.k) && layout(c, i).moved) odd(`титр ${i.id} выходил за рамку Reels, страница его подвинула`); if (i.k === 'sub' && layout(c, i).moved) odd('титры речи выходили за рамку Reels, страница их подвинула или перенесла строки'); return true; } catch (e) { odd(`${i.id} не рисуется: ${e.message}`, 1); return false; } });
   R.items = good; cutlist();
 }
 
@@ -492,7 +537,7 @@ async function unfold(s) {
   for (const [n, u] of Object.entries(T.files || {})) try { if (/^data:(image|audio)/.test(u) && !now.has(n)) { LATER[n] = [u, lists.has(n)]; continue; } const b = await (await fetch(u)).blob(); if (/^image/.test(b.type)) [IMG[n], URLS[n]] = await photo(b, lists.has(n) ? 4096 : 1600); else if (/^audio/.test(b.type)) SND[n] = await sound(await b.arrayBuffer()); else { const buf = await b.arrayBuffer(), f = new FontFace(n, buf.slice(0)); await f.load(); document.fonts.add(f); mine.push({ name: n, buf, opt: {} }); } } catch (e) { odd(`файл «${n}» не открылся`, 1); }
   await fonts(T.fonts); if (playing) stop(); if (one) { TRY = { T, mine, s }; return tryOut(); }
   TRY = null; SV = null; clearTimeout(late); late = 0; await boxed(T.kit, T.items, T.fonts, mine); const dur = T.video.len || (V ? V.dur : T.keep[T.keep.length - 1][1]); if (V && T.video.len && Math.abs(V.dur - dur) > 1) shut();
-  sure = ''; R = { id: T.id || 'ролик', video: T.video, rev: T.rev, name: T.name, dur, kit: T.kit, fonts: T.fonts, mine, keep: T.keep.map(x => [...x]).sort((a, b) => a[0] - b[0]), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items }; sift(); for (const r in WARN) delete WARN[r]; SEEN.clear(); R.items.forEach(dress); begin(); await recall(s); if (V && alien(V.my)) shut(); if (V && SV && !SV.video) { SV.video = V.my; remember(); } await exam(placed(R.kit)); if (!note && ODD.some(o => o[1])) note = 'В файле от чата есть ошибки, открыл без сломанного. Скопируйте правки внизу страницы и отправьте чату'; view();
+  sure = ''; R = { id: T.id || 'ролик', video: T.video, rev: T.rev, name: T.name, dur, kit: T.kit, fonts: T.fonts, mine, keep: T.keep.map(x => [...x]).sort((a, b) => a[0] - b[0]), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items }; for (const k in INK) { delete INK[k]; delete TB[k]; } sift(); for (const r in WARN) delete WARN[r]; SEEN.clear(); R.items.forEach(dress); cutlist(); await feel(R.items); dodge(); R.items.forEach(i => i.k === 'fx' && !reads(i) && odd(`слова приёма ${i.id} (${i.ref || 'свой'}) выходят за рамку Reels, а сдвинуть его целиком нельзя: поправьте место слов в самом приёме`)); begin(); await recall(s); if (V && alien(V.my)) shut(); if (V && SV && !SV.video) { SV.video = V.my; remember(); } await exam(placed(R.kit)); if (!note && ODD.some(o => o[1])) note = 'В файле от чата есть ошибки, открыл без сломанного. Скопируйте правки внизу страницы и отправьте чату'; view();
 }
 /* приём можно открыть и прямо из папки человека: в паспорте код лежит внутри «тело» */
 const body1 = x => x['тело'] ? { ref: `${x.id}@${x['версия'] || 1}`, name: x.name, ...x['тело'] } : x;
@@ -509,7 +554,7 @@ async function tryOut() {
   Object.values(add).forEach(whole);
   if (!only) R.items = R.items.filter(i => !i.ref); R.fonts = R.fonts || ['Onest:500,600'];
   await boxed(all, R.items, [...R.fonts, ...(L || [])], [...(R.mine || []), ...mine]); if (!only) keep(); Object.assign(R, { kit: all, fonts: [...R.fonts, ...(L || [])], mine: [...(R.mine || []), ...mine] }); sel = zone = joint = menu = null;
-  if (only) { for (const r in add) { SEEN.delete(r); delete WARN[r]; } if (Object.keys(add).length < 13) await exam(add); const ok = Object.keys(add).filter(r => !Box.bad[r]), broke = Object.keys(add).filter(r => Box.bad[r]), n = ok.filter(r => add[r].k === 'join').length, m = ok.length - n; note = !ok.length ? '' : `Добавил ${[n && many(n, 'переход', 'перехода', 'переходов'), m && many(m, 'эффект', 'эффекта', 'эффектов')].filter(Boolean).join(' и ')}. ${[n && 'Переходы – на стыках', m && 'эффекты – кнопка «+ Эффект»'].filter(Boolean).join(', ').replace(/^э/, 'Э')}`; if (broke.length) note = `${ok.length ? `Добавил ${ok.length} из ${ok.length + broke.length}. ` : ''}Не запустился: «${add[broke[0]].name || broke[0]}». Скопируйте правки внизу страницы и отправьте чату`; if (SV && !SV.packs.includes(TRY.s)) { SV.packs.push(TRY.s); await db('put', SV, SV.key); } changed(); return view(); }
+  if (only) { for (const r in add) { SEEN.delete(r); delete WARN[r]; } if (Object.keys(add).length < 13) await exam(add); const ok = Object.keys(add).filter(r => !Box.bad[r]), broke = Object.keys(add).filter(r => Box.bad[r]), n = ok.filter(r => add[r].k === 'join').length, m = ok.length - n; note = !ok.length ? '' : `Добавил ${[n && many(n, 'переход', 'перехода', 'переходов'), m && many(m, 'приём', 'приёма', 'приёмов')].filter(Boolean).join(' и ')}. ${[n && 'Переходы – на стыках', m && 'приёмы – кнопка «+ Приём»'].filter(Boolean).join(', ').replace(/^э/, 'Э')}`; if (broke.length) note = `${ok.length ? `Добавил ${ok.length} из ${ok.length + broke.length}. ` : ''}Не запустился: «${add[broke[0]].name || broke[0]}». Скопируйте правки внизу страницы и отправьте чату`; if (SV && !SV.packs.includes(TRY.s)) { SV.packs.push(TRY.s); await db('put', SV, SV.key); } changed(); return view(); }
   const J = Object.keys(add).filter(x => add[x].k === 'join'), O = Object.keys(add).filter(x => add[x].k !== 'join'), id = () => 'u' + ++ids;
   if (K.length < 2 && (J.length || O.length > 1)) { const n = clamp(J.length + 1, Math.min(3, O.length + 1), 6), w = Math.min(V ? 3.2 : 9, (V ? V.dur : len) / n), g = V ? .4 : .05; R.keep = Array.from({ length: n }, (_, i) => [i * w, (i + 1) * w - (i < n - 1 ? g : 0)]); cutlist(); }
   if (J.length) { R.items = R.items.filter(i => i.k !== 'join'); for (let j = 1; j < K.length; j++) R.items.push(dress({ id: id(), k: 'join', at: K[j].a, ref: J[(j - 1) % J.length] })); }
@@ -571,7 +616,7 @@ $('ta').addEventListener('input', () => { const now = words(); let p = 0, q = 0;
   if (fresh.length && (h || (!old.length && gap === p))) { fresh.forEach(w => hot.add(w)); gap = -1; } else if (h) gap = p; was = now; chips(); });
 $('tx').addEventListener('close', () => {
   if (!sel) return; const s = $('ta').value.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim().replace(/([^.])\.$/, '$1');
-  if (sel.txt) { const L = s.split('\n'); if (s === sel.txt.join('\n')) return; keep(); sel.txt = sel.txt.map((x, i) => (L[i] || '').trim()); return changed(); }
+  if (sel.txt) { const L = s.split('\n'); if (s === sel.txt.join('\n')) return; keep(); sel.txt = sel.txt.map((x, i) => (L[i] || '').trim()); const it = sel; feel([it]).then(() => { settle(it); changed(); }); return changed(); }
   const h = uniq().map(x => x[0]).filter(k => hot.has(k)); if (s === sel.text && h.join() === (sel.hot || []).map(clean).join()) return; keep(); if (s) { sel.text = s; sel.hot = h; if (sel.id === fresh) free(sel); } else { R.items = R.items.filter(i => i !== sel); sel = null; } changed();
 });
 
@@ -671,7 +716,7 @@ function patch() {
   P.add = R.items.filter(i => !o.items.some(a => a.id === i.id)).map(short); if (!same(o.keep, short(R.keep))) P.keep = short(R.keep); return P;
 }
 function line() {
-  const o = JSON.parse(orig), L = [], pc = v => Math.round(v * 100) + ' %', nm = i => i.k === 'join' ? `переход «${KIT(i).name || i.ref}» на ${f1(i.at)} с` : i.ref || i.k === 'shot' || i.k === 'fx' ? `эффект «${i.name || KIT(i).name || i.ref || i.id}»${(i.txt || []).length ? ` со словами «${i.txt.join(' / ')}»` : ''} на ${f1(i.a)} с` : i.k === 'pic' ? `картинка на ${f1(i.a)} с` : i.k === 'cam' ? `наезд на ${f1(i.a)} с` : `титр «${name(i)}»`, iv = a => a.map(([x, y]) => `${f1(x)}–${f1(y)}`).join(', ');
+  const o = JSON.parse(orig), L = [], pc = v => Math.round(v * 100) + ' %', nm = i => i.k === 'join' ? `переход «${KIT(i).name || i.ref}» на ${f1(i.at)} с` : i.ref || i.k === 'shot' || i.k === 'fx' ? `приём «${i.name || KIT(i).name || i.ref || i.id}»${(i.txt || []).length ? ` со словами «${i.txt.join(' / ')}»` : ''} на ${f1(i.a)} с` : i.k === 'pic' ? `картинка на ${f1(i.a)} с` : i.k === 'cam' ? `наезд на ${f1(i.a)} с` : `титр «${name(i)}»`, iv = a => a.map(([x, y]) => `${f1(x)}–${f1(y)}`).join(', ');
   const cut = minus(o.keep, R.keep), ret = minus(R.keep, o.keep); if (cut.length) L.push(`вырезать из исходника: ${iv(cut)} с`); if (ret.length) L.push(`вернуть из исходника: ${iv(ret)} с`);
   o.items.forEach(a => { const b = R.items.find(i => i.id === a.id); if (!b) return L.push('убрать: ' + nm(a)); const d = []; if (a.text !== b.text) d.push(`текст «${b.text.replace(/\n/g, ' ')}»`); if ((a.txt || []).join() !== (b.txt || []).join()) d.push(`текст «${b.txt.join(' / ')}»`); if ((a.hot || []).join() !== (b.hot || []).join()) d.push('на плашке ' + ((b.hot || []).join(', ') || 'ничего'));
     if (a.x !== b.x || a.y !== b.y) d.push(`место ${pc(b.x)} по ширине, ${pc(b.y)} по высоте`); if (a.w !== b.w) d.push('ширина ' + pc(b.w)); if (a.s !== b.s) d.push('размер ' + pc(b.s)); if (a.ref !== b.ref) d.push(`заменить на «${KIT(b).name || b.ref}»`); if (a.dur !== b.dur) d.push(`длина ${f1(b.dur)} с`); if (!same(a.col, b.col)) d.push('цвет ' + Object.values(b.col).join(', ')); if (!same(a.img, b.img)) d.push('другая картинка, пришлю файлом'); if (a.a !== b.a || a.b !== b.b) d.push(`время исходника ${f1(b.a)}–${f1(b.b)} с`); if (a.src !== b.src) d.push('другая картинка, пришлю файлом'); if (!a.snd !== !b.snd) d.push(b.snd ? 'со звуком' : 'без звука'); if (d.length) L.push(nm(a) + ': ' + d.join(', ')); });
@@ -694,7 +739,7 @@ const started = (async () => {
   cutlist(); orig = snap(); changed(); seek(t);
   /* кадр виден сразу, а сохранять можно, когда загрузился шрифт титров */
   try { await Promise.race([document.fonts.load('600 88px Onest', 'абвАБ1'), new Promise(y => setTimeout(y, 4000))]); } catch (e) {}
-  paint(); $('save').disabled = false; document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', paint); addEventListener('resize', () => { wide(); seek(t); });
+  paint(); $('save').disabled = false; document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => { fontsAt++; paint(); }); addEventListener('resize', () => { wide(); seek(t); });
   let old = null; try { old = JSON.parse(localStorage.getItem('build')); } catch (e) {} memo(null);
   if (old) { report('Прошлая сборка прервалась', `Страница закрылась на ${+old.p || 0} %. Сделайте снимок этого экрана и попробуйте ещё раз`, [['Исходник', String(old.src || '')], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; $('sv').showModal(); }
   /* если страница два раза подряд упала, пока вспоминала ролик, третий раз сама не вспоминает */
