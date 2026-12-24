@@ -77,7 +77,8 @@ async function open() {
 }
 self.Box = {
   bad, slow: {}, asks: new Map(), inside: INSIDE, not: NOT, /* asks – какие толщины шрифтов попросил каждый приём. Начинка и список запретов нужны и программе, которая собирает ролик в чате */
-  /* kit: { номер: код }, imgs: { имя: холст }, fonts: [{ name, buf, opt }] */
+  /* kit: { номер: код }, imgs: { имя: холст }, fonts: [{ name, buf, opt }], man: номера приёмов, которым нужен вырезанный человек.
+     Пока человека нет, ошибка в таком приёме – не поломка: кадр идёт без приёма */
   async load(s) { for (const r in bad) delete bad[r]; stock = s; for (const [r, x] of Object.entries(s.kit)) { const m = String(x).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').match(NOT); if (m) bad[r] = `в коде нельзя «${m[0].replace(/\s*=$/, '')}»`; } up = open(); try { await up; } catch (e) { for (const r in s.kit) bad[r] = bad[r] || e.message; shut(); } return bad; },
   async fonts(L) { if (!stock) return; stock.fonts = [...stock.fonts || [], ...L]; if (port) await ask({ do: 'load', fonts: L }, [], 8000).catch(() => {}); },
   async images(L) { if (!stock) return; Object.assign(stock.imgs, L); if (!port) return; const imgs = {}; for (const [n, c] of Object.entries(L)) imgs[n] = await createImageBitmap(c); await ask({ do: 'load', imgs }, Object.values(imgs), 8000).catch(() => {}); },
@@ -85,7 +86,7 @@ self.Box = {
   async draw(ref, q, px, py, pics = {}, words = null) {
     if (bad[ref] || !stock || !(ref in stock.kit)) return null; try { await up; } catch (e) { return null; } if (bad[ref]) return null; const t = performance.now();
     try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) { words.tb = r.tb; words.rows = r.rows; } if (r.asks && r.asks.length) this.asks.set(ref, [...this.asks.get(ref) || [], ...r.asks]); return r.bmp; }
-    catch (e) { if (e.message === 'коробка закрыта') return null; bad[ref] = e.message; if (e.message === 'завис') { up = open(); up.catch(() => shut()); } if (self.Box.fail) self.Box.fail(ref); return null; }
+    catch (e) { if (e.message === 'коробка закрыта' || !pics.man && e.message !== 'завис' && stock && (stock.man || []).includes(ref)) return null; bad[ref] = e.message; if (e.message === 'завис') { up = open(); up.catch(() => shut()); } if (self.Box.fail) self.Box.fail(ref); return null; }
   },
   close() { stock = null; shut(); }
 };
