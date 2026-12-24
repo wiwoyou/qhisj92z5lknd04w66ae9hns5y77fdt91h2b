@@ -43,7 +43,7 @@ h1{font-size:24px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
 .cuts b{height:26px;border-radius:6px;background:var(--acc);opacity:.3;box-shadow:none;cursor:default}
 .cuts button{position:absolute;top:-3px;width:32px;height:32px;margin-left:-17px;border-radius:50%;background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--acc);display:grid;place-items:center;z-index:1}
 .cuts button svg{width:16px;height:16px;fill:none;stroke:var(--acc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.cuts button.on{background:var(--acc)}.cuts button.on svg{stroke:var(--onacc)}
+.cuts button.mv svg{width:20px;height:20px;stroke:none;color:var(--acc)}.cuts button.on{background:var(--acc)}.cuts button.on svg{stroke:var(--onacc)}.cuts button.on.mv svg{stroke:none;color:var(--onacc)}
 .cuts b.zone{top:-4px;height:118px;opacity:1;background:rgba(214,45,74,.24);box-shadow:inset 0 0 0 2px #d62d4a;z-index:3;overflow:visible;padding:0}
 .cuts b.zone u::after{background:#d62d4a;height:44px}
 .lane b.cam{color:var(--soft)}
@@ -56,6 +56,7 @@ h1{font-size:24px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
 #act{display:flex;gap:6px;padding:9px 12px 12px;overflow-x:auto;scrollbar-width:none;min-height:67px}
 #act>*{flex:1 0 auto}
 .t{display:grid;place-items:center;min-height:46px;padding:0 13px;border-radius:14px;background:var(--tint);font-size:15px;font-weight:500;white-space:nowrap}
+.t[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .how{padding:30px 16px 48px;display:grid;gap:18px;max-width:640px;margin:auto}
 h2{font-size:26px;line-height:1.12;font-weight:600;letter-spacing:-.02em}
@@ -64,7 +65,7 @@ h2{font-size:26px;line-height:1.12;font-weight:600;letter-spacing:-.02em}
 .how li strong{display:block;font-weight:600;font-size:19px;line-height:1.25}
 dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);padding:18px;width:min(440px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
 dialog::backdrop{background:rgba(8,14,28,.62)}
-#tx{margin:12px auto auto}#tx form,#sv>div,#op>div{display:grid;gap:12px}
+#tx{margin:12px auto auto}#tx form,#sv>div,#op>div,#sz>div{display:grid;gap:12px}
 .st{display:grid;gap:2px;text-align:left;padding:14px 16px;border-radius:14px;background:var(--tint);font-size:15px;line-height:1.35}.st b{font-size:18px;font-weight:600}.st span{color:var(--soft);overflow-wrap:anywhere}.st.ok{box-shadow:inset 0 0 0 2px var(--acc)}.st.ok span{color:var(--ink)}#oe{font-size:15px;line-height:1.35}#oe:empty{display:none}
 textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:var(--tint);border:0;border-radius:12px;padding:12px;width:100%;resize:none}
 #ch{display:flex;flex-wrap:wrap;gap:6px}#ch button{min-height:44px;padding:0 13px;border-radius:9px;background:var(--tint);font-size:17px}#ch button[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
@@ -127,6 +128,14 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <button class="b o" id="ox">Закрыть</button>
 </div></dialog>
 
+<dialog id="sz" aria-label="Размер ролика"><div>
+  <h2>В каком размере сохранить</h2>
+  <p id="zi" style="font-size:15px;color:var(--soft)"></p>
+  <button class="st" id="z2"><b>2К, 1440 × 2560</b><span>чётче, но собирается дольше и файл больше</span></button>
+  <button class="st" id="z1"><b>1080 × 1920</b><span>обычный размер для Reels</span></button>
+  <button class="b o" id="zx">Закрыть</button>
+</div></dialog>
+
 <dialog id="sv" aria-label="Сборка ролика"><div>
   <h2 id="sh">Собираю на этом телефоне</h2>
   <div class="bar"><i id="sb"></i></div>
@@ -138,6 +147,7 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <button class="b o" id="sx">Отменить</button>
 </div></dialog>
 
-<script src="edit.js?v=3"></script>
+<script src="box.js?v=4"></script>
+<script src="edit.js?v=4"></script>
 </body>
 </html>
