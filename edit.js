@@ -899,6 +899,9 @@ function layers(bits) {
   let P = [], at = 0; for (const [a, b] of bits) { const z = a + b.size, Q = [[a, b]]; for (const [p, x] of P) { const e = p + x.size; if (e <= a || p >= z) { Q.push([p, x]); continue; } if (p < a) Q.push([p, x.slice(0, a - p)]); if (e > z) Q.push([z, x.slice(z - p)]); } P = Q; }
   return P.sort((a, b) => a[0] - b[0]).flatMap(([p, x]) => { const hole = p - at; at = p + x.size; return hole > 0 ? [new Uint8Array(hole), x] : [x]; });
 }
+/* кадр исходника на холст. Видеокарта рисует чуть позже, чем её просят, а память закрытого кадра браузер сразу отдаёт следующим: в ролик попадал кадр на четверть секунды из будущего (HEVC, 60 кадров в секунду). Чтение одной точки ждёт, пока кадр правда нарисован, и только потом его закрываем */
+const lay = (cv, s) => { const c = cv.getContext('2d', { alpha: false, willReadFrequently: false }); c.imageSmoothingQuality = 'high'; try { s.drawWithFit(c, { fit: 'cover' }); c.getImageData(0, 0, 1, 1); } finally { s.close(); } return cv; };
+async function* reel(sink, times, OW, OH) { const ring = [leaf(OW, OH), leaf(OW, OH), leaf(OW, OH)]; let n = 0; for await (const s of sink.samplesAtTimestamps(times)) yield s && lay(ring[n++ % 3], s); }
 /* OW – ширина ролика, X – во сколько раз чаще 30 кадров в секунду */
 async function fast(on, me, OW = W, X = 1) {
   if (!self.VideoEncoder) throw new Error('нет быстрой сборки в этом браузере');
@@ -909,8 +912,8 @@ async function fast(on, me, OW = W, X = 1) {
   await crew(); const N = Math.round(len * FPS) * X, c0 = document.createElement('canvas'); c0.width = OW; c0.height = OH; const c = c0.getContext('2d', { alpha: false }); c.setTransform(OW / W, 0, 0, OW / W, 0, 0);
   let frames = null, made = null, still = null, nx = null, nj = 0, last = null, lj = 0;
   try {
-  if (V) { const tr = await new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); if (R.items.some(i => i.k === 'join' && i.B > i.A)) { still = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover' }); last = document.createElement('canvas'); last.width = OW; last.height = OH; }
-    frames = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (const k of K) for (let i = 0; i < k.n * X; i++) yield k.a + i / F + .001; })()); }
+  if (V) { const tr = await new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); if (R.items.some(i => i.k === 'join' && i.B > i.A)) { still = new M.VideoSampleSink(tr); last = document.createElement('canvas'); last.width = OW; last.height = OH; }
+    frames = reel(new M.VideoSampleSink(tr), (function* () { for (const k of K) for (let i = 0; i < k.n * X; i++) yield k.a + i / F + .001; })(), OW, OH); }
   glue(); const mixer = new OfflineAudioContext(2, Math.ceil(len * 48000), 48000); sounds(mixer, mixer.destination, 0, 0);
   const mix = await mixer.startRendering(); level(tracks(mix));
   /* длинный или крупный ролик отдаём браузеру кусками по 8 МБ: если копить его в памяти, в конце нужно в четыре раза больше, чем весит файл, и телефон закрывает страницу */
@@ -920,8 +923,8 @@ async function fast(on, me, OW = W, X = 1) {
   made.addVideoTrack(vs, { frameRate: F, ...(big ? { maximumPacketCount: N + 9 } : {}) }); made.addAudioTrack(as, big ? { maximumPacketCount: Math.ceil(len * 51) + 99 } : {}); await made.start(); let bg = null;
   for (let i = 0; i < N; i++) {
     if (me.off) throw new Error('отменено');
-    if (frames) { const w = (await frames.next()).value; if (w) bg = tint(w.canvas); }
-    const at = i / F, j = seg(at), tr = still && joinAt(at); if (tr && at < K[tr.j].at - 1e-6 && nj !== tr.j) { const w = await still.getCanvas(K[tr.j].a + .001); nx = w && tint(w.canvas); nj = tr.j; }
+    if (frames) { const w = (await frames.next()).value; if (w) bg = tint(w); }
+    const at = i / F, j = seg(at), tr = still && joinAt(at); if (tr && at < K[tr.j].at - 1e-6 && nj !== tr.j) { const w = await still.getSample(K[tr.j].a + .001); nx = w && tint(lay(leaf(OW, OH), w)); nj = tr.j; }
     const got = await cook(at, bg, OW, (n, after) => after ? lj === n ? last : null : nj === n ? nx : null); frame(c, at, bg, got); free1(got); await vs.add(at, 1 / F);
     if (still && bg && i + 1 === (Math.round(K[j].at * FPS) + K[j].n) * X && joined(j + 1)) { last.getContext('2d').drawImage(bg, 0, 0); lj = j + 1; }
     if (i % F === 0) { const a = i / F * 48000, n = Math.min(48000, mix.length - a); if (n > 0) { const p = new AudioBuffer({ length: n, sampleRate: 48000, numberOfChannels: 2 }); for (let k = 0; k < 2; k++) p.copyToChannel(mix.getChannelData(k).subarray(a, a + n), k); await as.add(p); } }
