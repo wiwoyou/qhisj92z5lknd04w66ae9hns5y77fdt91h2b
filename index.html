@@ -57,6 +57,7 @@ h1{font-size:24px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
 #act>*{flex:1 0 auto}
 .t{display:grid;place-items:center;min-height:46px;padding:0 13px;border-radius:14px;background:var(--tint);font-size:15px;font-weight:500;white-space:nowrap}
 .t[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
+#act.five{gap:4px;padding-inline:8px}#act.five .t{padding:0 8px;font-size:14px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .how{padding:30px 16px 48px;display:grid;gap:18px;max-width:640px;margin:auto}
 h2{font-size:26px;line-height:1.12;font-weight:600;letter-spacing:-.02em}
@@ -103,6 +104,7 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <ol>
     <li><strong>Откройте шаблон и видео</strong>Кнопка «Открыть»: сначала файл от чата, потом видео, которое вы ему отправляли. На айфоне видео лучше брать из «Файлов».</li>
     <li><strong>Поправьте пальцем</strong>Титр и картинку тяните прямо по кадру, размер меняйте кружком в углу. Время меняют края полоски на ленте, слова – кнопка «Текст».</li>
+    <li><strong>Поменяйте эффект</strong>Значок между кусками меняет переход, кнопка «+ Эффект» – всё остальное. В списке все ваши эффекты, даже если в этом ролике их нет.</li>
     <li><strong>Уберите лишнее</strong>Кнопка «Вырезать» убирает кусок вместе со звуком. Ножницы на ленте стоят там, где уже вырезано: нажмите, и кусок вернётся.</li>
     <li><strong>Сохраните</strong>«Сохранить ролик», потом «Сохранить на телефон». На айфоне откроется меню «Поделиться»: выберите «Сохранить видео», и ролик появится в «Фото».</li>
   </ol>
@@ -147,7 +149,7 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <button class="b o" id="sx">Отменить</button>
 </div></dialog>
 
-<script src="box.js?v=5"></script>
-<script src="edit.js?v=5"></script>
+<script src="box.js?v=6"></script>
+<script src="edit.js?v=6"></script>
 </body>
 </html>
