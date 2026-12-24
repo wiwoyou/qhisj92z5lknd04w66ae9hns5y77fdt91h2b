@@ -34,11 +34,19 @@ h1{font-size:24px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
 #kd{color:var(--soft)}
 .tw{position:relative;border-block:1px solid var(--line);background:var(--tint)}
 .tw>i{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--acc);pointer-events:none;border-radius:2px}
-#tl{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;container-type:inline-size;height:92px}
+#tl{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;container-type:inline-size;height:126px}
 #tl::-webkit-scrollbar{display:none}
 #in{width:max-content;padding:8px 50cqw}
 .lane{position:relative;height:35px;margin-bottom:6px}
 .lane b{position:absolute;top:0;height:35px;border-radius:7px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;line-height:35px;font-weight:400;padding:0 8px;overflow:hidden;white-space:nowrap;cursor:pointer}
+.cuts{height:26px;margin-bottom:8px}
+.cuts b{height:26px;border-radius:6px;background:var(--acc);opacity:.3;box-shadow:none;cursor:default}
+.cuts button{position:absolute;top:-3px;width:32px;height:32px;margin-left:-17px;border-radius:50%;background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--acc);display:grid;place-items:center;z-index:1}
+.cuts button svg{width:16px;height:16px;fill:none;stroke:var(--acc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cuts button.on{background:var(--acc)}.cuts button.on svg{stroke:var(--onacc)}
+.cuts b.zone{top:-4px;height:118px;opacity:1;background:rgba(214,45,74,.24);box-shadow:inset 0 0 0 2px #d62d4a;z-index:3;overflow:visible;padding:0}
+.cuts b.zone u::after{background:#d62d4a;height:44px}
+.lane b.cam{color:var(--soft)}
 .lane b.pic{background-size:auto 180%;background-position:50% 50%;color:#fff}
 .lane b.on{overflow:visible;box-shadow:inset 0 0 0 2.5px var(--acc);z-index:2}
 .lane b.on span{display:block;overflow:hidden}
@@ -56,13 +64,16 @@ h2{font-size:26px;line-height:1.12;font-weight:600;letter-spacing:-.02em}
 .how li strong{display:block;font-weight:600;font-size:19px;line-height:1.25}
 dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);padding:18px;width:min(440px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
 dialog::backdrop{background:rgba(8,14,28,.62)}
-#tx{margin:12px auto auto}#tx form,#sv>div{display:grid;gap:12px}
+#tx{margin:12px auto auto}#tx form,#sv>div,#op>div{display:grid;gap:12px}
+.st{display:grid;gap:2px;text-align:left;padding:14px 16px;border-radius:14px;background:var(--tint);font-size:15px;line-height:1.35}.st b{font-size:18px;font-weight:600}.st span{color:var(--soft);overflow-wrap:anywhere}.st.ok{box-shadow:inset 0 0 0 2px var(--acc)}.st.ok span{color:var(--ink)}#oe{font-size:15px;line-height:1.35}#oe:empty{display:none}
 textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:var(--tint);border:0;border-radius:12px;padding:12px;width:100%;resize:none}
 #ch{display:flex;flex-wrap:wrap;gap:6px}#ch button{min-height:44px;padding:0 13px;border-radius:9px;background:var(--tint);font-size:17px}#ch button[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
 #sv h2{font-size:23px}.res,.res>div{display:grid;gap:12px;align-items:center}.ok .res{grid-template-columns:130px minmax(0,1fr)}#sg{white-space:normal;line-height:1.2;padding:12px 14px}
 #sv video{width:130px;border-radius:10px;background:#000;aspect-ratio:9/16;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .bar{height:8px;border-radius:8px;background:var(--tint);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 #rp{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;font-size:15px;line-height:1.35;padding:10px 12px;border-radius:12px;background:var(--tint)}#rp dt{color:var(--soft)}#rp dd{overflow-wrap:anywhere}
+@media(max-height:680px){.ed{grid-template-rows:auto minmax(190px,1fr) auto auto auto}h1{font-size:19px}h1 br{display:none}.head{padding:7px 16px;gap:3px 12px}.head .b{min-height:42px}#hint{font-size:15px;line-height:1.25;min-height:38px}.view{padding-bottom:6px}.play{padding:0 12px}.play button{min-height:44px}#act{padding:7px 12px 9px;min-height:62px}}
+@media(max-width:372px){h1{font-size:17px}.t{padding:0 9px}}
 [hidden]{display:none!important}
 @media(min-width:900px){body{display:grid;grid-template-columns:minmax(420px,520px) minmax(0,1fr)}.how{margin:0;padding:48px max(40px,5vw);align-content:start;max-width:760px}.ed{border-right:1px solid var(--line);height:100vh;position:sticky;top:0}}
 </style>
@@ -82,15 +93,16 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
     <span id="kd"></span>
     <button id="re" aria-label="Вернуть"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg></button>
   </div>
-  <div class="tw"><div id="tl"><div id="in"><div class="lane" id="l1"></div><div class="lane" id="l2"></div></div></div><i></i></div>
+  <div class="tw"><div id="tl"><div id="in"><div class="lane cuts" id="l0"></div><div class="lane" id="l1"></div><div class="lane" id="l2"></div></div></div><i></i></div>
   <div id="act"></div>
 </section>
 
 <section class="how">
   <h2>Как пользоваться</h2>
   <ol>
-    <li><strong>Откройте свой ролик</strong>Кнопка «Свой ролик» под лентой. На айфоне лучше выбрать его из «Файлов».</li>
+    <li><strong>Откройте шаблон и видео</strong>Кнопка «Открыть»: сначала файл от чата, потом видео, которое вы ему отправляли. На айфоне видео лучше брать из «Файлов».</li>
     <li><strong>Поправьте пальцем</strong>Титр и картинку тяните прямо по кадру, размер меняйте кружком в углу. Время меняют края полоски на ленте, слова – кнопка «Текст».</li>
+    <li><strong>Уберите лишнее</strong>Кнопка «Вырезать» убирает кусок вместе со звуком. Ножницы на ленте стоят там, где уже вырезано: нажмите, и кусок вернётся.</li>
     <li><strong>Сохраните</strong>«Сохранить ролик», потом «Сохранить на телефон». На айфоне откроется меню «Поделиться»: выберите «Сохранить видео», и ролик появится в «Фото».</li>
   </ol>
   <h2>Видео остаётся у вас</h2>
@@ -102,10 +114,18 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
 
 <dialog id="tx" aria-label="Текст титра"><form method="dialog">
   <textarea id="ta" rows="3" aria-label="Текст титра"></textarea>
-  <p style="font-size:15px;color:var(--soft)">Нажмите на слово, и оно встанет на плашку</p>
+  <p id="tip" style="font-size:15px;color:var(--soft)">Нажмите на слово, и оно встанет на плашку</p>
   <div id="ch"></div>
   <button class="b" id="ok">Готово</button>
 </form></dialog>
+
+<dialog id="op" aria-label="Открыть ролик"><div>
+  <h2>Открыть ролик</h2>
+  <button class="st" id="o1"><b>1. Шаблон из чата</b><span>файл, который прислал чат</span></button>
+  <button class="st" id="o2"><b>2. Видео с телефона</b><span>тот же ролик, что вы отправляли в чат</span></button>
+  <p id="oe" aria-live="polite"></p>
+  <button class="b o" id="ox">Закрыть</button>
+</div></dialog>
 
 <dialog id="sv" aria-label="Сборка ролика"><div>
   <h2 id="sh">Собираю на этом телефоне</h2>
@@ -118,6 +138,6 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <button class="b o" id="sx">Отменить</button>
 </div></dialog>
 
-<script src="edit.js?v=1"></script>
+<script src="edit.js?v=2"></script>
 </body>
 </html>

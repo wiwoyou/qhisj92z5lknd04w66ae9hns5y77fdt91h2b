@@ -1,15 +1,17 @@
 {
-const $ = i => document.getElementById(i), W = 1080, H = 1920, FPS = 30, PPS = 64, MARK = '#2f62e0', LINE = '#2456c7', FACE = 'Onest, system-ui, sans-serif';
+const $ = i => document.getElementById(i), W = 1080, H = 1920, FPS = 30, PPS = 64, LINE = '#2456c7';
 const cv = $('cv'), cx = cv.getContext('2d'), SC = cv.width / W, CDN = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
 const IMG = {}, URLS = {}, SND = {};
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), f1 = v => v.toFixed(1).replace('.', ','), clean = w => w.toLowerCase().replace(/[.,!?…:;«»"()]/g, '');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, p) => a + (b - a) * p, f1 = v => v.toFixed(1).replace('.', ','), clean = w => w.toLowerCase().replace(/[.,!?…:;«»"()]/g, '');
 const SNAP = 'snap', IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-/* ---------- ролик-пример: в нём нарочно две ошибки ---------- */
+/* ---------- ролик-пример: в нём нарочно две ошибки. Вид титров описан полями, у каждого шаблона они свои ---------- */
 let ids = 0;
-const I = (k, a, b, o) => ({ id: ++ids, k, a, b, ...o });
+const I = (k, a, b, o) => ({ id: 'u' + ++ids, k, a, b, ...o });
+const SHADE = ['rgba(10,16,34,.6)', .2], BASE = { font: 'Onest', w: 600, line: 1.28, track: -.02, fill: '#fff', al: 'center', sh: SHADE };
+const LOOK = { sub: { ...BASE, size: 58, max: .8 }, ttl: { ...BASE, size: 88, max: .86 }, hot: { bg: '#2f62e0', r: .14, px: .17 } };
 let R = {
-  len: 14, sub: { x: .5, y: .6, s: 1 },
+  keep: [[0, 14]], sub: { x: .5, y: .6, s: 1 }, look: LOOK, face: [.3, .24, .76, .54],
   items: [
     I('ttl', 0, 2.8, { x: .5, y: .67, s: 1, text: 'три привычки\nдля спокойного\nутра', hot: ['спокойного'], snd: SNAP }),
     I('sub', 3, 3.9, { text: 'первая' }), I('sub', 3.9, 5.8, { text: 'стакан воды\nсразу', hot: ['воды'] }),
@@ -21,13 +23,29 @@ let R = {
     I('ttl', 12, 14, { x: .5, y: .67, s: 1, text: 'попробуйте\nзавтра утром', hot: ['завтра'], snd: 'pop' })
   ]
 };
-const cup = R.items[10], tea = R.items[9];
-let orig = '', sel = null, t = 10.6, playing = false, V = null, hist = [], fut = [];
+const cup = R.items[10].id, tea = R.items[9].id;
+let orig = '', sel = null, t = 10.6, playing = false, V = null, hist = [], fut = [], zone = null, joint = null, fresh = null;
+
+/* ---------- время. Всё привязано к секундам исходника: убрали кусок – титры сами встали на место ---------- */
+let K = [], len = 0;
+const out = s => { for (const k of K) if (s < k.b - 1e-6) return s <= k.a ? k.at : k.at + s - k.a; return len; };
+const seg = o => { let i = K.length - 1; while (i > 0 && K[i].at > o + 1e-6) i--; return i; };
+const src = o => { const k = K[seg(o)]; return k.a + clamp(o - k.at, 0, k.n / FPS - .001); };
+function cutlist() {
+  let f = 0; K = R.keep.map(([a, b]) => { const n = Math.max(1, Math.round((b - a) * FPS)), k = { a, b: a + n / FPS, at: f / FPS, n }; f += n; return k; }); len = f / FPS;
+  /* от вырезанной фразы может остаться хвостик в пару кадров: такой титр не показываем, иначе он мигнёт */
+  R.items.forEach(i => { i.A = out(i.a); i.B = out(i.b); if (i.B - i.A < Math.min(.3, (i.b - i.a) * .4)) i.B = i.A; }); if (V) V.cut = null; t = clamp(t, 0, len - .001);
+}
+const minus = (A, B) => B.reduce((L, [c, d]) => L.flatMap(([a, b]) => d <= a || c >= b ? [[a, b]] : [[a, c], [d, b]].filter(([x, y]) => y - x > .06)), A);
+const plus = (A, B) => [...A, ...B].map(x => [...x]).sort((x, y) => x[0] - y[0]).reduce((L, [a, b]) => { const p = L[L.length - 1]; if (p && a <= p[1] + .02) p[1] = Math.max(p[1], b); else L.push([a, b]); return L; }, []);
 
 /* ---------- рисование: один и тот же код для экрана и для готового файла ---------- */
+const face = (c, w, fs, font) => { c.font = `${w} ${fs}px "${font}", system-ui, sans-serif`; };
+const place = it => it.k === 'sub' ? R.sub : it;
 function layout(c, it) {
-  const big = it.k === 'ttl', p = big ? it : R.sub, fs = (big ? 88 : 58) * p.s, max = big ? 930 : 860, lh = fs * 1.28, hot = new Set((it.hot || []).map(clean)), rows = it.text.split('\n').map(l => l.trim().split(/\s+/).filter(Boolean)).filter(l => l.length);
-  c.font = `600 ${fs}px ${FACE}`; if ('letterSpacing' in c) c.letterSpacing = (-fs * .02).toFixed(2) + 'px';
+  const q = { ...R.look[it.k === 'ttl' ? 'ttl' : 'sub'], ...it.st }, p = place(it), fs = q.size * p.s, max = Math.min(q.max * p.s, .92) * W, lh = fs * q.line, hot = new Set((it.hot || []).map(clean));
+  const rows = (q.up ? it.text.toUpperCase() : it.text).split('\n').map(l => l.trim().split(/\s+/).filter(Boolean)).filter(l => l.length);
+  face(c, q.w, fs, q.font); if ('letterSpacing' in c) c.letterSpacing = (fs * (q.track || 0)).toFixed(2) + 'px';
   const sp = c.measureText(' ').width, wide = new Map(); rows.flat().forEach(s => wide.set(s, c.measureText(s).width));
   const wrap = m => { const lines = []; for (const l of rows) {
     let a = [], w = 0; const end = () => { if (a.length) lines.push({ a, w }); a = []; w = 0; };
@@ -37,159 +55,282 @@ function layout(c, it) {
   let lines = wrap(max);
   /* перенёсся сам – делим строки поровну, чтобы внизу не висело одно слово */
   if (lines.length > rows.length) { let lo = max * .4, hi = max; for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; if (wrap(m).length > lines.length) lo = m; else hi = m; } lines = wrap(hi); }
-  const w = Math.max(60, ...lines.map(l => l.w)), h = Math.max(1, lines.length) * lh;
-  return { fs, lh, lines, w, h, x: w > W - 48 ? W / 2 : clamp(p.x * W, w / 2 + 24, W - w / 2 - 24), y: clamp(p.y * H, h / 2, H - h / 2) };
+  const w = Math.max(60, ...lines.map(l => l.w)), h = Math.max(1, lines.length) * lh, al = q.al || 'center';
+  let x = p.x * W - (al === 'left' ? 0 : al === 'right' ? w : w / 2), y = p.y * H - (q.va === 'top' ? 0 : q.va === 'bottom' ? h : h / 2);
+  x = w > W - 48 ? (W - w) / 2 : clamp(x, 24, W - w - 24); y = clamp(y, 0, H - h);
+  return { q, fs, lh, lines, w, h, al, x: x + w / 2, y: y + h / 2, x0: x, y0: y };
 }
-const box = (c, it) => it.k === 'pic' ? { x: it.x * W, y: it.y * H, w: it.w * W, h: it.w * W / it.r } : layout(c, it);
-function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+const box = (c, it) => it.k === 'pic' ? { x: it.x * W, y: it.y * H, w: it.w * W, h: it.w * W / it.r } : it.k === 'fx' ? { x: it.x * W, y: it.y * H, w: it.w * it.s, h: it.h * it.s } : layout(c, it);
+function rr(c, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+const shade = (c, s, F) => { c.shadowColor = s ? s[0] : 'transparent'; c.shadowBlur = s ? F * s[1] * c.getTransform().a : 0; };
 function text(c, it) {
-  const L = layout(c, it), F = L.fs; c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+  const L = layout(c, it), F = L.fs, q = L.q, m = R.look.hot; c.textBaseline = 'alphabetic'; c.textAlign = 'left';
   L.lines.forEach((l, i) => {
-    const y = L.y - L.h / 2 + L.lh * (i + .5) + F * .3, x = L.x - l.w / 2, p = F * .17; c.fillStyle = MARK;
-    for (let j = 0; j < l.a.length; j++) if (l.a[j].hot) { let e = j; while (l.a[e + 1] && l.a[e + 1].hot) e++; rr(c, x + l.a[j].x - p, y - F * .86, l.a[e].x + l.a[e].m - l.a[j].x + 2 * p, F * 1.17, F * .14); c.fill(); j = e; }
-    c.fillStyle = '#fff';
-    l.a.forEach(w => { c.shadowColor = w.hot ? 'transparent' : 'rgba(10,16,34,.6)'; c.shadowBlur = w.hot ? 0 : F * .2 * c.getTransform().a; c.fillText(w.s, x + w.x, y); });
-    c.shadowColor = 'transparent'; c.shadowBlur = 0;
+    const y = L.y0 + L.lh * (i + .5) + F * .3, x = L.x0 + (L.al === 'left' ? 0 : L.al === 'right' ? L.w - l.w : (L.w - l.w) / 2), p = F * m.px;
+    if (m.bg) { c.fillStyle = m.bg; for (let j = 0; j < l.a.length; j++) if (l.a[j].hot) { let e = j; while (l.a[e + 1] && l.a[e + 1].hot) e++; rr(c, x + l.a[j].x - p, y - F * .86, l.a[e].x + l.a[e].m - l.a[j].x + 2 * p, F * 1.17, F * m.r); c.fill(); j = e; } }
+    l.a.forEach(w => { shade(c, w.hot && m.bg ? null : q.sh, F); if (q.ol) { c.lineJoin = 'round'; c.lineWidth = F * q.ol[1] * 2; c.strokeStyle = q.ol[0]; c.strokeText(w.s, x + w.x, y); } c.fillStyle = w.hot && m.fill || q.fill; c.fillText(w.s, x + w.x, y); });
+    shade(c);
   });
 }
-function fit(c, im, iw, ih, x, y, w, h, z = 1, ax = .5, ay = .5) { const k = Math.max(w / iw, h / ih) * z, sw = w / k, sh = h / k; c.drawImage(im, Math.max(0, iw - sw) * ax, Math.max(0, ih - sh) * ay, sw, sh, x, y, w, h); }
-const vis = (it, time = t) => time >= it.a - .001 && time < it.b;
-function frame(c, time, bg) {
-  if (bg) c.drawImage(bg, 0, 0, W, H);
-  else if (V) { c.fillStyle = '#000'; c.fillRect(0, 0, W, H); if (V.el.readyState > 1) fit(c, V.el, V.w, V.h, 0, 0, W, H); }
-  else if (IMG.bg) fit(c, IMG.bg, IMG.bg.width, IMG.bg.height, 0, 0, W, H, 1 + .05 * time / R.len, .5, .4);
-  const L = R.items.filter(i => vis(i, time));
-  L.forEach(i => { if (i.k === 'pic' && IMG[i.src]) fit(c, IMG[i.src], IMG[i.src].width, IMG[i.src].height, i.x * W - i.w * W / 2, i.y * H - i.w * W / i.r / 2, i.w * W, i.w * W / i.r); });
-  L.forEach(i => { if (i.k !== 'pic') text(c, i); });
+/* приём собран из пяти деталей: плашка, текст, число, картинка, линия. У каждой есть начало, длина и откуда она выезжает */
+const EASE = { out: p => 1 - (1 - p) ** 3, back: p => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2, line: p => p };
+function fx(c, it, time) {
+  const e = time - it.A; c.save(); c.translate(it.x * W, it.y * H); c.scale(it.s, it.s); c.translate(-it.w / 2, -it.h / 2); if ('letterSpacing' in c) c.letterSpacing = '0px';
+  for (const l of it.L) {
+    const at = l.when === undefined ? l.at || 0 : Math.max(0, out(l.when) - it.A); if (e < at - .001) continue;
+    const p = l.dur ? EASE[l.ease || 'out'](clamp((e - at) / l.dur, 0, 1)) : 1, v = (k, d) => mix((l.from || {})[k] ?? l[k] ?? d, (l.to || {})[k] ?? l[k] ?? d, p);
+    c.save(); c.translate(l.x + v('dx', 0), l.y + v('dy', 0)); c.rotate(v('rot', 0) * Math.PI / 180); const z = Math.max(.001, v('k', 1)); c.scale(z, z); c.globalAlpha = clamp(v('o', 1), 0, 1);
+    if (l.t === 'rect') { const w = v('w', 100), h = v('h', 100); if (w > .5) { c.fillStyle = l.fill; rr(c, l.al === 'left' ? 0 : -w / 2, -h / 2, w, h, l.r || 0); c.fill(); } }
+    if (l.t === 'img' && IMG[l.src]) { if (l.r) { rr(c, -l.w / 2, -l.h / 2, l.w, l.h, l.r); c.clip(); } fit(c, IMG[l.src], IMG[l.src].width, IMG[l.src].height, -l.w / 2, -l.h / 2, l.w, l.h); }
+    if (l.t === 'text' || l.t === 'num') { const s = l.slot === undefined ? l.text : it.txt[l.slot]; face(c, l.w || 400, l.size, l.font || R.look.sub.font); c.textAlign = l.al || 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = l.fill || '#fff'; shade(c, l.sh, l.size); c.fillText(l.t === 'num' ? (s || '{n}').replace('{n}', Math.round(v('n', 0)).toLocaleString('ru-RU')) : s || '', 0, l.size * .35); }
+    if (l.t === 'path' && p > .01) { c.strokeStyle = l.fill; c.lineWidth = l.lw || 10; c.lineCap = c.lineJoin = 'round'; if (l.len && p < 1) c.setLineDash([l.len * p, l.len * 3]); c.stroke(new Path2D(l.d)); }
+    c.restore();
+  }
+  c.restore();
 }
-const knob = it => { const b = box(cx, it), m = it.k === 'pic' ? 0 : 20; return { x: clamp(b.x + b.w / 2 + m, 40, W - 40), y: clamp(b.y + b.h / 2 + m, 40, H - 40) }; };
+function fit(c, im, iw, ih, x, y, w, h, z = 1, ax = .5, ay = .5) { const k = Math.max(w / iw, h / ih) * z, sw = w / k, sh = h / k; c.drawImage(im, Math.max(0, iw - sw) * ax, Math.max(0, ih - sh) * ay, sw, sh, x, y, w, h); }
+const vis = (it, time = t) => time >= it.A - .001 && time < it.B - .001;
+/* наезд камеры на слове */
+function cam(time) { let r = [1, .5, .5]; for (const i of R.items) if (i.k === 'cam' && vis(i, time)) r = [mix(1, i.z, EASE[i.ease || 'out'](clamp((time - i.A) / (i.in || .01), 0, 1))), i.x, i.y]; return r; }
+const Z = { pic: 1, fx: 2 };
+function frame(c, time, bg) {
+  const [z, ax, ay] = cam(time);
+  if (bg) fit(c, bg, bg.width, bg.height, 0, 0, W, H, z, ax, ay);
+  else { c.fillStyle = '#1c2747'; c.fillRect(0, 0, W, H); if (!R.id && !V && IMG.bg) fit(c, IMG.bg, IMG.bg.width, IMG.bg.height, 0, 0, W, H, 1 + .05 * time / len, .5, .4); }
+  R.items.filter(i => i.k !== 'cam' && vis(i, time)).sort((a, b) => (a.z ?? Z[a.k] ?? 3) - (b.z ?? Z[b.k] ?? 3)).forEach(i => {
+    if (i.k === 'fx') fx(c, i, time); else if (i.k !== 'pic') text(c, i);
+    else if (IMG[i.src]) fit(c, IMG[i.src], IMG[i.src].width, IMG[i.src].height, i.x * W - i.w * W / 2, i.y * H - i.w * W / i.r / 2, i.w * W, i.w * W / i.r);
+  });
+}
+let U = 4; const pad = it => it.k === 'pic' ? 0 : 20;
+const knob = it => { const b = box(cx, it), m = pad(it) + (it.k === 'pic' ? 0 : 7 * U), e = 13 * U; return { x: clamp(b.x + b.w / 2 + m, e, W - e), y: clamp(b.y + b.h / 2 + m, e, H - e) }; };
+const solid = it => it && it.k !== 'cam' && !it.lock && vis(it);
 function paint() {
-  cx.setTransform(SC, 0, 0, SC, 0, 0); frame(cx, t);
-  if (!playing && sel && vis(sel)) {
-    const b = box(cx, sel), m = sel.k === 'pic' ? 0 : 20, k = knob(sel);
+  cx.setTransform(SC, 0, 0, SC, 0, 0); frame(cx, t, V ? grab() : null);
+  if (!playing && solid(sel)) {
+    const b = box(cx, sel), m = pad(sel), k = knob(sel);
     if (g && g.m === 'move' && g.n) {
       cx.strokeStyle = cx.fillStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 4; cx.setLineDash([18, 16]); cx.beginPath(); cx.moveTo(0, H * .83); cx.lineTo(W, H * .83); cx.stroke(); cx.setLineDash([]);
-      cx.font = `500 38px ${FACE}`; cx.textAlign = 'left'; cx.shadowColor = 'rgba(0,0,0,.6)'; cx.shadowBlur = 10; cx.fillText('ниже кнопки и подпись Reels', 40, H * .83 + 52); cx.shadowBlur = 0;
-      if (Math.abs(place(sel).x - .5) < .001) { cx.strokeStyle = MARK; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(W / 2, 0); cx.lineTo(W / 2, H); cx.stroke(); }
+      cx.font = '500 38px Onest, system-ui, sans-serif'; cx.textAlign = 'left'; cx.shadowColor = 'rgba(0,0,0,.6)'; cx.shadowBlur = 10; cx.fillText('ниже кнопки и подпись Reels', 40, H * .83 + 52); cx.shadowBlur = 0;
+      if (Math.abs(b.x - W / 2) < 1) { cx.strokeStyle = LINE; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(W / 2, 0); cx.lineTo(W / 2, H); cx.stroke(); }
     }
-    cx.lineWidth = 14; cx.strokeStyle = 'rgba(36,86,199,.9)'; rr(cx, b.x - b.w / 2 - m, b.y - b.h / 2 - m, b.w + 2 * m, b.h + 2 * m, 16); cx.stroke(); cx.lineWidth = 6; cx.strokeStyle = '#fff'; cx.stroke();
-    cx.beginPath(); cx.arc(k.x, k.y, 34, 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 8; cx.strokeStyle = LINE; cx.stroke();
-    cx.lineWidth = 7; cx.beginPath(); cx.moveTo(k.x - 13, k.y - 13); cx.lineTo(k.x + 13, k.y + 13); cx.stroke();
+    cx.lineWidth = 4 * U; cx.strokeStyle = 'rgba(36,86,199,.95)'; rr(cx, b.x - b.w / 2 - m, b.y - b.h / 2 - m, b.w + 2 * m, b.h + 2 * m, 16); cx.stroke(); cx.lineWidth = 1.6 * U; cx.strokeStyle = '#fff'; cx.stroke();
+    cx.beginPath(); cx.arc(k.x, k.y, 12 * U, 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 2.4 * U; cx.strokeStyle = LINE; cx.stroke();
+    cx.lineWidth = 2 * U; cx.lineCap = 'round'; const q = 4.6 * U, w = 3.4 * U; cx.beginPath(); cx.moveTo(k.x - q, k.y - q); cx.lineTo(k.x + q, k.y + q); cx.moveTo(k.x - q, k.y - q + w); cx.lineTo(k.x - q, k.y - q); cx.lineTo(k.x - q + w, k.y - q); cx.moveTo(k.x + q, k.y + q - w); cx.lineTo(k.x + q, k.y + q); cx.lineTo(k.x + q - w, k.y + q); cx.stroke(); cx.lineCap = 'butt';
   }
-  $('tm').textContent = f1(t); $('kd').textContent = 'из ' + f1(R.len);
+  $('tm').textContent = f1(t); $('kd').textContent = 'из ' + f1(len);
 }
 
 /* ---------- палец на кадре ---------- */
 const P = new Map(); let g = null;
 const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
-const place = it => it.k === 'sub' ? R.sub : it, size = it => it.k === 'pic' ? it.w : place(it).s;
-const resize = (it, v) => { if (it.k === 'pic') it.w = clamp(v, .12, 1); else place(it).s = clamp(v, .5, 2.4); };
-function hit(p) {
-  const L = R.items.filter(i => vis(i)).reverse(), T = L.filter(i => i.k !== 'pic'), C = L.filter(i => i.k === 'pic'), inb = m => i => { const b = box(cx, i); return Math.abs(p.x - b.x) < b.w / 2 + m && Math.abs(p.y - b.y) < b.h / 2 + m; };
-  return T.find(inb(14)) || C.find(inb(0)) || T.find(inb(80)) || C.find(inb(40)) || null;
-}
+const size = it => it.k === 'pic' ? it.w : place(it).s;
+const resize = (it, v) => { if (it.k === 'pic') it.w = clamp(v, .12, 1); else place(it).s = clamp(v, .4, 3); };
+const near = (it, p, m, min = 0) => { const b = box(cx, it); return Math.abs(p.x - b.x) < Math.max(b.w / 2 + m, min) && Math.abs(p.y - b.y) < Math.max(b.h / 2 + m, min); };
+function under(p) { const L = R.items.filter(solid).reverse(), T = L.filter(i => i.k !== 'pic'), C = L.filter(i => i.k === 'pic'); const a = [...T.filter(i => near(i, p, 14)), ...C.filter(i => near(i, p, 0))]; return a.length ? a : [T.find(i => near(i, p, 80)) || C.find(i => near(i, p, 40))].filter(Boolean); }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} if (playing) stop(); const p = at(e); P.set(e.pointerId, p);
-  if (P.size === 2 && sel) { const [a, b] = [...P.values()]; if (!(g && g.n)) keep(); g = { m: 'pinch', d: dist(a, b), s: size(sel), n: 1 }; return; }
-  if (sel && vis(sel) && dist(p, knob(sel)) < 95) { const b = box(cx, sel); g = { m: 'size', d: dist(p, b), s: size(sel), n: 0, c: { x: b.x, y: b.y } }; return; }
-  const it = hit(p); if (it !== sel) { sel = it; acts(); tape(); } g = it ? { m: 'move', p, o: { ...place(it) }, n: 0 } : null; paint();
+  if (P.size === 2 && solid(sel)) { const [a, b] = [...P.values()]; if (!(g && g.n)) keep(); g = { m: 'pinch', d: dist(a, b), s: size(sel), n: 1 }; return; }
+  if (solid(sel) && dist(p, knob(sel)) < 24 * U) { const b = box(cx, sel); g = { m: 'size', d: dist(p, b), s: size(sel), n: 0, c: { x: b.x, y: b.y } }; return; }
+  /* выделенное двигается первым, даже если сверху лежит другое. Нажали ещё раз на том же месте – берём следующее под пальцем */
+  const had = solid(sel) && near(sel, p, 9 * U, 24 * U), it = had ? sel : under(p)[0] || null; if (it !== sel || zone || joint !== null) { sel = it; zone = joint = null; view(); }
+  g = it ? { m: 'move', p, o: { ...place(it) }, c: box(cx, it).x / W, n: 0, had } : null; paint();
 });
 cv.addEventListener('pointermove', e => {
   if (!P.has(e.pointerId) || !g || !sel) return; const p = at(e); P.set(e.pointerId, p);
   if (!g.n) { if (g.m === 'move' && dist(p, g.p) < 16) return; keep(); g.n = 1; }
-  if (g.m === 'move') { let x = clamp(g.o.x + (p.x - g.p.x) / W, .02, .98); if (Math.abs(x - .5) < .014) x = .5; Object.assign(place(sel), { x, y: clamp(g.o.y + (p.y - g.p.y) / H, .02, .98) }); }
+  if (g.m === 'move') { let d = (p.x - g.p.x) / W; if (Math.abs(g.c + d - .5) < .014) d = .5 - g.c; Object.assign(place(sel), { x: clamp(g.o.x + d, .02, .98), y: clamp(g.o.y + (p.y - g.p.y) / H, .02, .98) }); }
   else if (g.m === 'size') resize(sel, g.s * dist(p, g.c) / g.d);
   else if (P.size === 2) { const [a, b] = [...P.values()]; resize(sel, g.s * dist(a, b) / g.d); }
   paint();
 });
-for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { P.delete(e.pointerId); if (P.size) return; const was = g; g = null; if (was && was.n) changed(); else paint(); });
+for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => {
+  P.delete(e.pointerId); if (P.size) return; const was = g; g = null; if (was && was.n) return changed();
+  if (was && was.had && n === 'pointerup') { const L = under(was.p), i = L.indexOf(sel); if (L.length > 1) { sel = L[(i + 1) % L.length]; view(); } } paint();
+});
 
-/* ---------- лента ---------- */
-let lock = 0; const TL = $('tl');
+/* ---------- лента: полоса видео с местами склеек, титры, картинки и приёмы ---------- */
+let lock = 0; const TL = $('tl'), SCI = '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.100 15.900M14.500 14.500L20 20M8.100 8.100L12 12"/></svg>';
+const gaps = () => { const L = R.keep.slice(1).map((k, i) => [i + 1, R.keep[i][1], k[0]]), d = V ? V.dur : R.dur || 0; if (d && R.keep[0][0] > .3) L.unshift([0, 0, R.keep[0][0]]); if (d && d - R.keep[R.keep.length - 1][1] > .3) L.push([R.keep.length, R.keep[R.keep.length - 1][1], d]); return L; };
+const name = i => i.k === 'cam' ? 'наезд' : i.k === 'fx' ? (i.txt || []).join(' ') || i.name || 'эффект' : i.text.replace(/\n/g, ' ');
 function tape() {
-  for (const [id, fn] of [['l1', i => i.k !== 'pic'], ['l2', i => i.k === 'pic']]) {
-    const l = $(id); l.style.width = R.len * PPS + 'px'; l.textContent = '';
-    R.items.filter(fn).forEach(i => { const b = document.createElement('b'), s = document.createElement('span'); b.dataset.i = i.id; b.style.left = i.a * PPS + 'px'; b.style.width = (i.b - i.a) * PPS - 2 + 'px';
-      if (i.k === 'pic') { b.className = 'pic'; b.style.backgroundImage = `url("${URLS[i.src]}")`; } else s.textContent = i.text.replace(/\n/g, ' ');
-      if (i === sel) { b.classList.add('on'); for (const k of 'ab') { const u = document.createElement('u'); u.dataset.e = k; b.append(u); } } b.append(s); l.append(b); });
+  const grip = b => { for (const k of 'ab') { const u = document.createElement('u'); u.dataset.e = k; b.append(u); } }, l0 = $('l0'); l0.style.width = len * PPS + 'px'; l0.textContent = '';
+  K.forEach(k => { const b = document.createElement('b'); b.style.left = k.at * PPS + 'px'; b.style.width = k.n / FPS * PPS - 2 + 'px'; l0.append(b); });
+  gaps().forEach(([j, a, b]) => { const u = document.createElement('button'); u.dataset.j = j; u.style.left = (j < K.length ? K[j].at : len) * PPS + 'px'; u.innerHTML = SCI; u.ariaLabel = `Здесь вырезано ${f1(b - a)} с`; if (joint === j) u.className = 'on'; l0.append(u); });
+  if (zone) { const z = document.createElement('b'); z.className = 'zone'; z.style.left = zone.a * PPS + 'px'; z.style.width = (zone.b - zone.a) * PPS + 'px'; grip(z); l0.append(z); }
+  for (const [id, fn] of [['l1', i => 'sub ttl'.includes(i.k)], ['l2', i => 'pic fx cam cap'.includes(i.k)]]) {
+    const l = $(id); l.style.width = len * PPS + 'px'; l.textContent = '';
+    R.items.filter(i => fn(i) && i.B - i.A > .05).forEach(i => { const b = document.createElement('b'), s = document.createElement('span'); b.dataset.i = i.id; b.style.left = i.A * PPS + 'px'; b.style.width = (i.B - i.A) * PPS - 2 + 'px';
+      if (i.k === 'pic') { b.className = 'pic'; b.style.backgroundImage = `url("${URLS[i.src]}")`; } else s.textContent = name(i); if (i.k === 'cam') b.className = 'cam';
+      if (i === sel) { b.classList.add('on'); grip(b); } b.append(s); l.append(b); });
   }
 }
-function seek(v, scrolled) { t = clamp(v, 0, R.len - .001); if (V) V.el.currentTime = t; if (!scrolled) { lock = performance.now() + 300; TL.scrollLeft = t * PPS; } paint(); }
+function seek(v, scrolled) { t = clamp(v, 0, len - .001); if (V) { V.i = seg(t); V.nx = -1; V.el[0].currentTime = src(t); } if (!scrolled) { lock = performance.now() + 300; TL.scrollLeft = t * PPS; } paint(); }
 let calm = 0;
-TL.addEventListener('scroll', () => { if (playing || performance.now() <= lock) return; seek(TL.scrollLeft / PPS, true); clearTimeout(calm); calm = setTimeout(() => { if (sel && !vis(sel) && !playing) { sel = null; acts(); tape(); paint(); } }, 250); }, { passive: true });
+TL.addEventListener('scroll', () => { if (playing || performance.now() <= lock) return; seek(TL.scrollLeft / PPS, true); clearTimeout(calm); calm = setTimeout(() => { if (sel && !vis(sel) && !playing) { sel = null; view(); } }, 250); }, { passive: true });
 TL.addEventListener('pointerdown', () => { if (playing) stop(); lock = 0; });
 TL.addEventListener('wheel', e => { if (playing) stop(); lock = 0; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); TL.scrollLeft += e.deltaY; } }, { passive: false });
-$('in').addEventListener('click', e => { const b = e.target.closest('b'); if (!b || e.target.closest('u')) return; sel = R.items.find(i => i.id === +b.dataset.i); if (!vis(sel)) seek(sel.a + Math.min(.4, (sel.b - sel.a) / 2)); acts(); tape(); paint(); });
+$('in').addEventListener('click', e => {
+  const j = e.target.closest('[data-j]'); if (j) { sel = zone = null; joint = +j.dataset.j; seek(joint < K.length ? K[joint].at : len); return view(); }
+  const b = e.target.closest('b[data-i]'); if (!b || e.target.closest('u')) return; zone = joint = null; sel = R.items.find(i => i.id === b.dataset.i); if (!vis(sel)) seek(sel.A + Math.min(.4, (sel.B - sel.A) / 2)); view();
+});
 $('in').addEventListener('pointerdown', e => {
-  const u = e.target.closest('u'); if (!u) return; e.preventDefault(); if (playing) stop(); keep(); const it = sel, k = u.dataset.e, v = it[k], x0 = e.clientX, b = u.parentNode;
-  const mv = m => { const n = v + (m.clientX - x0) / PPS; it[k] = Math.round((k === 'a' ? clamp(n, 0, it.b - .3) : clamp(n, it.a + .3, R.len)) * FPS) / FPS; b.style.left = it.a * PPS + 'px'; b.style.width = (it.b - it.a) * PPS - 2 + 'px'; t = k === 'a' ? it.a : it.b - .04; paint(); };
-  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); seek(t); changed(); };
+  const u = e.target.closest('u'); if (!u) return; e.preventDefault(); if (playing) stop(); const b = u.parentNode, z = b.classList.contains('zone') && zone, it = sel, k = u.dataset.e, x0 = e.clientX; let A = z ? z.a : it.A, B = z ? z.b : it.B; const v = k === 'a' ? A : B; if (!z) keep();
+  const mv = m => { const n = Math.round((v + (m.clientX - x0) / PPS) * FPS) / FPS; if (k === 'a') A = clamp(n, 0, B - .2); else B = clamp(n, A + .2, len);
+    if (z) { z.a = A; z.b = B; } else { it.A = A; it.B = B; it[k] = k === 'a' ? src(A) : B >= len - .001 ? K[K.length - 1].b : src(B); }
+    b.style.left = A * PPS + 'px'; b.style.width = (B - A) * PPS - 2 + 'px'; t = k === 'a' ? A : B - .04; if (V) V.el[0].currentTime = src(t); paint(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); seek(t); z ? view() : changed(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 });
 
-/* ---------- звук и просмотр ---------- */
-let AC = null, live = [], n0 = 0, t0 = 0;
-function ac() { if (!AC) { AC = new (self.AudioContext || self.webkitAudioContext)(); try { navigator.audioSession.type = 'playback'; } catch (e) {} } if (AC.state !== 'running') AC.resume(); return AC; }
-function sounds(c, out, when, from) { return R.items.filter(i => i.snd && SND[i.snd] && i.a >= from - .03).map(i => { const s = c.createBufferSource(), v = c.createGain(); s.buffer = SND[i.snd].b; v.gain.value = SND[i.snd].g; s.connect(v).connect(out); s.start(when + Math.max(0, i.a - from)); return s; }); }
-const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.500v15l12.500-7.500z"/></svg>', STOP = '<svg viewBox="0 0 24 24"><path d="M6.500 5h4v14h-4zM13.500 5h4v14h-4z"/></svg>';
-async function play() {
-  ac(); if (t > R.len - .15) t = 0; playing = true; $('pl').innerHTML = STOP; $('pl').ariaLabel = 'Пауза';
-  if (V) { V.el.currentTime = t; try { await V.el.play(); } catch (e) { return stop(); } }
-  t0 = t; n0 = performance.now(); live = sounds(AC, AC.destination, AC.currentTime + .03, t); requestAnimationFrame(tick);
+/* ---------- вырезать и вернуть ---------- */
+function calmest(s) { /* край выреза сам встаёт на ближайшую тишину, чтобы не отрезать слог */
+  if (!V || !V.pcm) return s; const d = V.pcm.getChannelData(0), sr = V.pcm.sampleRate, h = Math.round(sr * .012); let best = 1e9, at = s;
+  for (let q = -.12; q <= .121; q += .01) { const i = Math.round((s + q) * sr); if (i < h || i + h > d.length) continue; let e = 0; for (let j = i - h; j < i + h; j += 2) e += d[j] * d[j]; e = (Math.sqrt(e / h) + .001) * (1 + Math.abs(q) * 5); if (e < best) { best = e; at = s + q; } } return at;
 }
-function tick(n) { if (!playing) return; t = V ? V.el.currentTime : t0 + Math.max(0, n - n0) / 1000; if (t >= R.len - .02 || (V && V.el.ended)) { stop(); return seek(0); } TL.scrollLeft = t * PPS; paint(); requestAnimationFrame(tick); }
-function stop() { playing = false; lock = performance.now() + 300; if (V) V.el.pause(); live.forEach(s => { try { s.stop(); } catch (e) {} }); live = []; $('pl').innerHTML = PLAY; $('pl').ariaLabel = 'Играть'; paint(); }
+function cutOut() {
+  const { a, b } = zone, rm = K.map(k => { const x = k.a + a - k.at, y = k.a + b - k.at; return [x <= k.a + .01 ? k.a - .02 : x, y >= k.b - .01 ? k.b + .02 : y, k]; }).filter(([x, y, k]) => x < k.b && y > k.a).map(([x, y, k]) => [x > k.a ? Math.max(k.a, calmest(x)) : x, y < k.b ? Math.min(k.b, calmest(y)) : y]);
+  const left = minus(R.keep, rm); if (left.reduce((s, [x, y]) => s + y - x, 0) < .5) return $('hint').textContent = 'Так от ролика ничего не останется'; keep(); R.keep = left; zone = null; t = a; changed(); seek(a);
+}
+function giveBack() { const q = gaps().find(x => x[0] === joint); if (!q) return; keep(); R.keep = plus(R.keep, [[q[1], q[2]]]); joint = null; changed(); seek(out(q[1] + .001)); }
+
+/* ---------- звук и просмотр: голос склеен заранее, картинку ведут два видео по очереди ---------- */
+let AC = null, live = [], c0 = 0, c1 = 0, w0 = 0, t0 = 0, arm = null, lead = .06;
+function ac() { if (!AC) { AC = new (self.AudioContext || self.webkitAudioContext)(); try { navigator.audioSession.type = 'playback'; } catch (e) {} } if (AC.state !== 'running') AC.resume(); return AC; }
+function glue() {
+  if (!V || !V.pcm || V.cut) return; const p = V.pcm, sr = p.sampleRate, o = new AudioBuffer({ length: Math.ceil(len * sr) + 1, sampleRate: sr, numberOfChannels: p.numberOfChannels }), f = Math.round(.006 * sr);
+  for (let c = 0; c < p.numberOfChannels; c++) { const from = p.getChannelData(c), to = o.getChannelData(c); for (const k of K) { const q = from.subarray(Math.round(k.a * sr), Math.round((k.a + k.n / FPS) * sr)), i0 = Math.round(k.at * sr), n = Math.min(q.length, to.length - i0); to.set(q.subarray(0, n), i0); for (let i = 0; i < Math.min(f, n >> 1); i++) { to[i0 + i] *= i / f; to[i0 + n - 1 - i] *= i / f; } } }
+  V.cut = o;
+}
+function sounds(c, dest, when, from, t0 = from) {
+  const L = R.items.filter(i => i.snd && SND[i.snd] && i.B > i.A + .05 && i.A >= t0 - .03).map(i => { const s = c.createBufferSource(), v = c.createGain(); s.buffer = SND[i.snd].b; v.gain.value = SND[i.snd].g; s.connect(v).connect(dest); s.start(when + Math.max(0, i.A - from)); return s; });
+  if (V && V.cut) { const s = c.createBufferSource(); s.buffer = V.cut; s.connect(dest); s.start(when, from); L.push(s); } return L;
+}
+function hold(w, h) { V.hold = document.createElement('canvas'); V.hold.width = w; V.hold.height = h; V.hc = V.hold.getContext('2d', { alpha: false }); }
+function grab() { const p = V.el[0]; if (p.readyState > 1 && !p.seeking) fit(V.hc, p, V.w, V.h, 0, 0, V.hold.width, V.hold.height); return V.hold; }
+const spare = i => { V.nx = i < K.length ? i : -1; if (V.nx > 0) V.el[1].currentTime = K[i].a; };
+function follow() {
+  const i = seg(t), s = src(t), n = V.i + 1, near = K[n] && V.nx === n && t > K[n].at - lead;
+  if (i === V.i && near && V.el[1].paused) V.el[1].play().catch(() => {}); /* второе видео трогается чуть раньше склейки: на разгон уходит время */
+  if (i !== V.i) { if (V.nx === i) V.el.reverse(); V.el[1].pause(); V.i = i; if (Math.abs(V.el[0].currentTime - s) > .12) V.el[0].currentTime = s; if (V.el[0].paused) V.el[0].play().catch(() => {}); spare(i + 1); V.chk = t + .2; }
+  else if (!V.el[0].seeking && Math.abs(V.el[0].currentTime - s) > .3) V.el[0].currentTime = s;
+  if (V.chk && t > V.chk) { V.chk = 0; lead = clamp(lead + s - V.el[0].currentTime, 0, .3); }
+}
+function go(dest) { /* старт и для просмотра, и для записи. Звук ждёт, пока видео реально тронется, иначе губы отстанут */
+  const a = ac(); glue(); t0 = t; c1 = a.currentTime; w0 = performance.now(); arm = null;
+  if (!V) { c0 = c1 + .06; live = sounds(a, dest, c0, t); return; }
+  V.el.forEach(e => e.play().catch(() => {})); V.i = seg(t); V.chk = 0; if (Math.abs(V.el[0].currentTime - src(t)) > .03) V.el[0].currentTime = src(t); V.el[1].pause(); spare(V.i + 1); arm = { dest, s: V.el[0].currentTime };
+}
+function clock() {
+  if (arm) {
+    const e = V.el[0], d = e.seeking ? 0 : e.currentTime - arm.s, now = performance.now(); if (d < .02 && now - w0 < 700) return 0;
+    const q = clamp(d, 0, .4); c1 = AC.currentTime; w0 = now - q * 1000; c0 = c1 - q; live = sounds(AC, arm.dest, c1 + .03, t0 + q + .03, t0); arm = null;
+  }
+  return AC.currentTime > c1 ? Math.max(0, AC.currentTime - c0) : Math.max(0, (performance.now() - w0) / 1000 - .8);
+}
+function halt() { arm = null; if (V) V.el.forEach(e => e.pause()); live.forEach(s => { try { s.stop(); } catch (e) {} }); live = []; }
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.500v15l12.500-7.500z"/></svg>', STOP = '<svg viewBox="0 0 24 24"><path d="M6.500 5h4v14h-4zM13.500 5h4v14h-4z"/></svg>';
+function play() { if (t > len - .15) t = 0; playing = true; $('pl').innerHTML = STOP; $('pl').ariaLabel = 'Пауза'; go(ac().destination); requestAnimationFrame(tick); }
+function tick() { if (!playing) return; t = t0 + clock(); if (t >= len - .02) { stop(); return seek(0); } if (V) follow(); TL.scrollLeft = t * PPS; paint(); requestAnimationFrame(tick); }
+function stop() { playing = false; lock = performance.now() + 300; halt(); $('pl').innerHTML = PLAY; $('pl').ariaLabel = 'Играть'; paint(); }
 $('pl').onclick = () => playing ? stop() : play();
 
 /* ---------- правки, отмена ---------- */
-const snap = () => JSON.stringify({ items: R.items, sub: R.sub });
+const snap = () => JSON.stringify({ items: R.items, sub: R.sub, keep: R.keep });
 function keep() { hist.push(snap()); if (hist.length > 80) hist.shift(); fut = []; }
-function back(a, b) { if (!a.length) return; if (playing) stop(); b.push(snap()); Object.assign(R, JSON.parse(a.pop())); sel = sel && R.items.find(i => i.id === sel.id) || null; changed(); }
+function back(a, b) { if (!a.length) return; if (playing) stop(); b.push(snap()); Object.assign(R, JSON.parse(a.pop())); sel = sel && R.items.find(i => i.id === sel.id) || null; zone = joint = null; changed(); if (V) seek(t); }
 $('un').onclick = () => back(hist, fut); $('re').onclick = () => back(fut, hist);
-function changed() { $('un').disabled = !hist.length; $('re').disabled = !fut.length; acts(); tape(); hints(); paint(); }
-const HOT = () => { const c = R.items.find(i => i.id === cup.id), s = R.items.find(i => i.id === tea.id); return !!c && c.y * H - c.w * W / c.r / 2 < .5 * H && c.x > .2 && c.x < .95 ? 0 : s && /тишене/i.test(s.text) ? 1 : 2; };
-function hints() { $('hint').textContent = V ? (V.cut ? 'Взял первые 3 минуты. ' : '') + 'Ваш ролик открыт. Подвиньте титр, добавьте картинку и сохраните' : ['Здесь две ошибки. Первая: чашка залезла на лицо. Потяните её пальцем вниз', 'Вторая: в титре «тишене». Нажмите на него, потом на «Текст»', 'Обе исправлены. Включите ролик или сохраните: соберёт его сам телефон'][HOT()]; }
+function view() { $('un').disabled = !hist.length; $('re').disabled = !fut.length; acts(); tape(); hints(); paint(); }
+function changed() { cutlist(); view(); }
+const HOT = () => { const c = R.items.find(i => i.id === cup), s = R.items.find(i => i.id === tea); return !!c && c.y * H - c.w * W / c.r / 2 < .5 * H && c.x > .2 && c.x < .95 ? 0 : s && /тишене/i.test(s.text) ? 1 : 2; };
+function hints() {
+  const q = joint !== null && gaps().find(x => x[0] === joint), said = q && R.items.filter(i => i.k === 'sub' && i.a + i.b > 2 * q[1] && i.a + i.b < 2 * q[2]).map(name).join(' ');
+  $('hint').textContent = zone ? 'Потяните края полосы. Всё внутри исчезнет вместе со звуком' : q ? `Здесь вырезано ${f1(q[2] - q[1])} с` + (said ? `: «${said.length > 60 ? said.slice(0, 58).trim() + '…' : said}»` : '')
+    : sel && sel.id === fresh ? 'Новый титр в рамке. Тяните рамку пальцем, кружок в углу меняет размер' : (V || R.id) && sel ? (sel.k === 'sub' ? 'Тяните рамку: двигаются все титры сразу. Размер – кружок в углу' : sel.k === 'cam' ? 'Здесь камера наезжает на лицо' : sel.lock ? 'Это эффект на весь кадр' : 'Тяните рамку пальцем, кружок в углу меняет размер')
+    : V ? (V.long ? 'Взял первые 3 минуты. ' : '') + 'Нажмите на титр и двигайте. Ножницы на ленте возвращают вырезанное' : R.id ? 'Шаблон открыт. Осталось выбрать видео: «Открыть»'
+    : ['Здесь две ошибки. Первая: чашка залезла на лицо. Потяните её пальцем вниз', 'Вторая: в титре «тишене». Нажмите на него, потом на «Текст»', 'Обе исправлены. Включите ролик или сохраните: соберёт его сам телефон'][HOT()];
+}
 const SPK = on => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${on ? '<path d="M15.500 9a4.200 4.200 0 010 6M18 6.500a8 8 0 010 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`;
 function acts() {
-  const B = (k, n, l) => `<button class="t" data-k="${k}"${l ? ` aria-label="${l}"` : ''}>${n}</button>`;
-  $('act').innerHTML = !sel ? B('ttl', '+ Титр') + B('pic', '+ Картинка') + B('own', 'Свой ролик')
-    : B('no', '✕', 'Снять выделение') + (sel.k === 'pic' ? B('swap', 'Фото') + B('less', '−', 'Меньше') + B('more', '+', 'Больше') + B('snd', SPK(sel.snd), sel.snd ? 'Убрать звук' : 'Вернуть звук') : B('text', 'Текст') + B('less', 'А−', 'Меньше') + B('more', 'А+', 'Больше')) + B('del', 'Убрать');
+  const B = (k, n, l) => `<button class="t" data-k="${k}"${l ? ` aria-label="${l}"` : ''}>${n}</button>`, q = joint !== null && gaps().find(x => x[0] === joint), sized = sel && sel.k !== 'cam' && !sel.lock;
+  $('act').innerHTML = zone ? B('no', '✕', 'Не вырезать') + B('zok', `Вырезать ${f1(zone.b - zone.a)} с`) : q ? B('no', '✕', 'Закрыть') + B('jok', `Вернуть ${f1(q[2] - q[1])} с`)
+    : !sel ? B('open', 'Открыть') + B('ttl', '+ Титр') + B('pic', '+ Фото') + B('cut', 'Вырезать')
+    : B('no', '✕', 'Снять выделение') + (sel.k === 'pic' ? B('swap', 'Фото') : sel.k !== 'cam' && (sel.k !== 'fx' || (sel.txt || []).length) ? B('text', 'Текст') : '') + (sized ? sel.k === 'pic' ? B('less', '−', 'Меньше') + B('more', '+', 'Больше') : B('less', 'А−', 'Меньше') + B('more', 'А+', 'Больше') : '') + (sel.k === 'pic' ? B('snd', SPK(sel.snd), sel.snd ? 'Убрать звук' : 'Вернуть звук') : '') + B('del', 'Убрать');
 }
+/* новый титр ставим туда, где он ничего не закроет */
+function free(it) {
+  const L = R.items.filter(i => i !== it && solid(i)).map(i => box(cx, i)), f = R.face; if (f) L.push({ x: (f[0] + f[2]) / 2 * W, y: (f[1] + f[3]) / 2 * H, w: (f[2] - f[0]) * W, h: (f[3] - f[1]) * H }); let best = 1e12, y0 = .16;
+  for (const y of [.16, .11, .22, .78, .7, .62, .3, .5]) { it.y = y; const b = box(cx, it); let s = 0; for (const o of L) s += Math.max(0, (b.w + o.w) / 2 + 30 - Math.abs(b.x - o.x)) * Math.max(0, (b.h + o.h) / 2 + 30 - Math.abs(b.y - o.y)); if (s < best - 1) { best = s; y0 = y; } } it.y = y0;
+}
+const span = o => { const a = Math.min(t, Math.max(0, len - 1)), b = Math.min(len, a + 2.5); return I(o.k, src(a), b >= len - .001 ? K[K.length - 1].b : src(b), o); };
 $('act').onclick = e => {
   const b = e.target.closest('[data-k]'); if (!b) return; if (playing) stop(); const k = b.dataset.k;
-  if (k === 'no') { sel = null; changed(); }
+  if (k === 'open') { $('oe').textContent = ''; $('op').showModal(); }
+  if (k === 'no') { sel = zone = joint = null; changed(); }
+  if (k === 'cut') { const s = R.items.find(i => i.k === 'sub' && vis(i)); zone = s ? { a: s.A, b: s.B } : { a: Math.max(0, Math.min(t, len - 1.2)), b: Math.min(len, t + 1.2) }; view(); }
+  if (k === 'zok') cutOut();
+  if (k === 'jok') giveBack();
   if (k === 'less' || k === 'more') { keep(); resize(sel, size(sel) * (k === 'more' ? 1.08 : 1 / 1.08)); changed(); }
   if (k === 'del') { keep(); R.items = R.items.filter(i => i !== sel); sel = null; changed(); }
   if (k === 'snd') { keep(); sel.snd = sel.snd ? null : SNAP; changed(); }
   if (k === 'text') sheet();
-  if (k === 'ttl') { keep(); sel = I('ttl', t, Math.min(R.len, t + 2.5), { x: .5, y: .64, s: .9, text: 'новый титр', hot: ['титр'], snd: null }); if (sel.b - sel.a < .5) sel.a = Math.max(0, sel.b - 1); R.items.push(sel); changed(); sheet(); }
+  if (k === 'ttl') { keep(); sel = span({ k: 'cap', x: .5, y: .16, s: 1, text: 'новый титр', hot: ['титр'], st: { al: 'center', va: 'mid', max: .8 } }); fresh = sel.id; R.items.push(sel); cutlist(); free(sel); changed(); sheet(); }
   if (k === 'pic' || k === 'swap') pick('image/*', async file => { const id = 'u' + (++ids), [im, url] = await photo(file); IMG[id] = im; URLS[id] = url; keep(); const r = clamp(im.width / im.height, .6, 1.8);
-    if (k === 'swap' && sel) sel.src = id; else { sel = I('pic', t, Math.min(R.len, t + 2.5), { src: id, x: .5, y: .72, w: r > 1 ? .66 : .44, r, snd: SNAP }); if (sel.b - sel.a < .5) sel.a = Math.max(0, sel.b - 1); R.items.push(sel); } changed(); });
-  if (k === 'own') pick('video/*', own);
+    if (k === 'swap' && sel) sel.src = id; else { sel = span({ k: 'pic', src: id, x: .5, y: .72, w: r > 1 ? .66 : .44, r, snd: SNAP }); R.items.push(sel); } changed(); });
 };
-function pick(accept, fn) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (f) try { await fn(f); } catch (e) { $('hint').textContent = 'Этот файл не открылся: ' + (e.message || e) + '. Попробуйте другой'; } }; i.click(); }
+function pick(accept, fn, fail) { const i = document.createElement('input'); i.type = 'file'; if (accept) i.accept = accept; (document.querySelector('dialog[open]') || document.body).append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (f) try { await fn(f); } catch (e) { const s = 'Не открылось: ' + (e.message || e); $('hint').textContent = s; if (fail) fail(s); } }; i.click(); }
 async function photo(file, most = 1400) { const url = URL.createObjectURL(file), im = new Image(); im.src = url; await im.decode(); const k = Math.min(1, most / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return [c, url]; }
-async function own(file) {
-  const el = document.createElement('video'); el.playsInline = true; el.muted = true; el.preload = 'auto'; el.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none'; el.src = URL.createObjectURL(file); document.body.append(el); $('hint').textContent = 'Открываю ваш ролик'; el.play().catch(() => {});
-  await new Promise((y, n) => { el.onloadeddata = y; el.onerror = () => n(new Error('формат не поддерживается')); setTimeout(() => el.videoWidth ? y() : n(new Error('слишком долго')), 15000); });
-  el.pause(); el.muted = false; if (V) V.el.remove();
-  V = { el, file, w: el.videoWidth, h: el.videoHeight, cut: el.duration > 180 }; el.addEventListener('seeked', () => { playing || paint(); el.requestVideoFrameCallback && el.requestVideoFrameCallback(() => playing || paint()); });
-  R = { len: Math.min(180, el.duration), sub: { x: .5, y: .6, s: 1 }, items: [] }; const L = R.len;
-  R.items.push(I('ttl', 0, Math.min(3, L), { x: .5, y: .67, s: 1, text: 'двигайте\nэтот титр', hot: ['титр'], snd: SNAP })); if (L > 5) R.items.push(I('pic', 3.4, Math.min(6, L), { src: 'cup', x: .5, y: .72, w: .4, r: .95, snd: SNAP }));
-  hist = []; fut = []; sel = null; orig = snap(); seek(0); changed();
+
+/* ---------- открыть: шаблон из чата и видео с телефона ---------- */
+async function fonts(L = []) {
+  for (const f of L) { const [n, w = '400'] = String(f).split(':'); if (!/^[\w ]{2,40}$/.test(n) || !/^[\d,]+$/.test(w)) continue; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${n.replace(/ /g, '+')}:wght@${w.replace(/,/g, ';')}&display=swap`; document.head.append(l);
+    await new Promise(y => { l.onload = l.onerror = y; setTimeout(y, 5000); }); await Promise.race([Promise.all(w.split(',').map(x => document.fonts.load(`${x} 80px "${n}"`, 'абвАБ1').catch(() => {}))), new Promise(y => setTimeout(y, 5000))]); }
 }
+async function sound(buf) { const b = await dec.decodeAudioData(buf); let p = 0; for (const v of b.getChannelData(0)) p = Math.max(p, Math.abs(v)); return { b, g: Math.min(4, .42 / (p || .42)) }; }
+async function template(s) {
+  let T; try { T = JSON.parse(s); } catch (e) { throw new Error('это не шаблон'); } if (!/^rolik\/1/.test(T.format) || !(T.keep || []).length) throw new Error('это не шаблон ролика');
+  for (const [n, u] of Object.entries(T.files || {})) { const b = await (await fetch(u)).blob(); if (/^image/.test(b.type)) [IMG[n], URLS[n]] = await photo(b, 1600); else if (/^audio/.test(b.type)) SND[n] = await sound(await b.arrayBuffer()); else { const f = new FontFace(n, await b.arrayBuffer()); await f.load(); document.fonts.add(f); } }
+  await fonts(T.fonts); if (playing) stop(); const dur = T.video.len; if (V && Math.abs(V.dur - dur) > 1) shut();
+  R = { id: T.id, name: T.name, dur, keep: plus([], T.keep), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items }; begin();
+}
+function begin() { hist = []; fut = []; sel = zone = joint = null; cutlist(); orig = snap(); t = 0; changed(); seek(0); }
+function shut() { if (!V) return; V.el.forEach(e => { e.removeAttribute('src'); e.load(); e.remove(); }); URL.revokeObjectURL(V.url); V = null; }
+async function own(file) {
+  const url = URL.createObjectURL(file), el = [];
+  for (let i = 0; i < 2; i++) { const v = document.createElement('video'); v.playsInline = true; v.muted = true; v.preload = 'auto'; v.style.cssText = `position:fixed;left:${i * 3}px;top:0;width:2px;height:2px;opacity:.01;pointer-events:none`; v.src = url; document.body.append(v); el.push(v); v.play().catch(() => {}); }
+  try {
+    await Promise.all(el.map(v => new Promise((y, n) => { v.onloadeddata = y; v.onerror = () => n(new Error('формат не поддерживается')); setTimeout(() => v.videoWidth ? y() : n(new Error('слишком долго')), 15000); }))); el.forEach(v => v.pause());
+    const dur = el[0].duration; if (R.id && Math.abs(dur - R.dur) > 1) throw new Error(`в шаблоне ролик ${f1(R.dur)} с, а этот ${f1(dur)} с. Нужен тот же ролик, что был в чате`);
+    const M = await lib(), pcm = await voice(M, new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS })); shut();
+    V = { el, url, file, dur, w: el[0].videoWidth, h: el[0].videoHeight, pcm, cut: null, i: 0, nx: -1, long: !R.id && dur > 180 }; hold(cv.width, cv.height);
+  } catch (e) { el.forEach(v => v.remove()); URL.revokeObjectURL(url); throw e; }
+  el.forEach(v => v.addEventListener('seeked', () => { if (playing) return; paint(); v.requestVideoFrameCallback && v.requestVideoFrameCallback(() => playing || paint()); }));
+  if (R.id) { cutlist(); view(); return seek(t); }
+  const L = Math.min(180, V.dur); R = { keep: [[0, L]], sub: { x: .5, y: .6, s: 1 }, look: LOOK, items: [I('ttl', 0, Math.min(3, L), { x: .5, y: .67, s: 1, text: 'двигайте\nэтот титр', hot: ['титр'], snd: SNAP })] }; if (L > 5) R.items.push(I('pic', 3.4, Math.min(6, L), { src: 'cup', x: .5, y: .72, w: .4, r: .95, snd: SNAP })); begin();
+}
+const mark = (i, s, ok) => { const b = $(i); b.classList.toggle('ok', !!ok); b.lastElementChild.textContent = s; }, bad = s => $('oe').textContent = s;
+$('o1').onclick = () => pick('.json,application/json,text/plain', async f => { bad(''); mark('o1', 'Открываю'); try { await template(await f.text()); } catch (e) { mark('o1', 'файл, который прислал чат'); throw e; } done(); }, bad);
+$('o2').onclick = () => pick('video/*', async f => { bad(''); mark('o2', 'Открываю, это несколько секунд'); try { await own(f); } catch (e) { mark('o2', 'тот же ролик, что вы отправляли в чат'); throw e; } done(); $('op').close(); }, bad);
+$('ox').onclick = () => $('op').close();
+function done() { if (R.id) mark('o1', `«${R.name}», ${f1(len)} с`, 1); mark('o2', V ? `${V.file.name}, ${f1(V.dur)} с` : 'тот же ролик, что вы отправляли в чат', V); }
+/* шаблон может приехать прямо в ссылке, после решётки: на сервер эта часть адреса не уходит */
+async function fromLink() { const m = location.hash.match(/^#t=([\w-]+)$/); if (!m) return; history.replaceState(null, '', location.pathname + location.search); const b = Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); await template(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()); done(); $('op').showModal(); }
 
 /* ---------- текст титра ---------- */
 let hot = new Set();
-const uniq = () => [...new Map($('ta').value.split(/\s+/).filter(Boolean).map(w => [clean(w), w])).entries()].filter(x => x[0]);
-function chips() { $('ch').textContent = ''; uniq().forEach(([k, w]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = w; b.setAttribute('aria-pressed', hot.has(k)); b.onclick = () => { hot.has(k) ? hot.delete(k) : hot.add(k); chips(); }; $('ch').append(b); }); }
-function sheet() { hot = new Set((sel.hot || []).map(clean)); $('ta').value = sel.text; was = words(); gap = -1; chips(); $('tx').showModal(); }
+const uniq = () => sel && sel.k === 'fx' ? [] : [...new Map($('ta').value.split(/\s+/).filter(Boolean).map(w => [clean(w), w])).entries()].filter(x => x[0]);
+function chips() { $('ch').textContent = ''; const L = uniq(); $('tip').hidden = !L.length; L.forEach(([k, w]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = w; b.setAttribute('aria-pressed', hot.has(k)); b.onclick = () => { hot.has(k) ? hot.delete(k) : hot.add(k); chips(); }; $('ch').append(b); }); }
+function sheet() { hot = new Set((sel.hot || []).map(clean)); $('ta').value = sel.k === 'fx' ? sel.txt.join('\n') : sel.text; was = words(); gap = -1; chips(); $('tx').showModal(); }
 let was = [], gap = -1; const words = () => $('ta').value.split(/\s+/).filter(Boolean).map(clean);
 $('ta').addEventListener('input', () => { const now = words(); let p = 0, q = 0; while (p < was.length && p < now.length && was[p] === now[p]) p++; while (q < was.length - p && q < now.length - p && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
   const old = was.slice(p, was.length - q), fresh = now.slice(p, now.length - q), h = old.some(w => hot.has(w)) && !(old.length > 1 && old.length === was.length); old.forEach(w => { if (!now.includes(w)) hot.delete(w); });
   if (fresh.length && (h || (!old.length && gap === p))) { fresh.forEach(w => hot.add(w)); gap = -1; } else if (h) gap = p; was = now; chips(); });
-$('tx').addEventListener('close', () => { if (!sel) return; const s = $('ta').value.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim().replace(/([^.])\.$/, '$1'), h = uniq().map(x => x[0]).filter(k => hot.has(k)); if (s === sel.text && h.join() === (sel.hot || []).map(clean).join()) return; keep(); if (s) { sel.text = s; sel.hot = h; } else { R.items = R.items.filter(i => i !== sel); sel = null; } changed(); });
+$('tx').addEventListener('close', () => {
+  if (!sel) return; const s = $('ta').value.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim().replace(/([^.])\.$/, '$1');
+  if (sel.k === 'fx') { const L = s.split('\n'); if (s === sel.txt.join('\n')) return; keep(); sel.txt = sel.txt.map((x, i) => (L[i] || '').trim()); return changed(); }
+  const h = uniq().map(x => x[0]).filter(k => hot.has(k)); if (s === sel.text && h.join() === (sel.hot || []).map(clean).join()) return; keep(); if (s) { sel.text = s; sel.hot = h; if (sel.id === fresh) free(sel); } else { R.items = R.items.filter(i => i !== sel); sel = null; } changed();
+});
 
 /* ---------- сборка на телефоне ---------- */
 let off = false, blob = null, ext = 'mp4';
@@ -197,7 +338,7 @@ const script = src => new Promise((y, n) => { const s = document.createElement('
 async function lib() { if (self.Mediabunny) return self.Mediabunny; let bad; for (const u of CDN) try { return self.Mediabunny = await import(u + 'mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs'); } catch (e) { bad = e; } throw new Error('не загрузилась библиотека сборки' + (bad && bad.name ? ' (' + bad.name + ')' : '')); }
 async function aac() { for (const u of CDN) try { return await script(u + '@mediabunny/aac-encoder@1.66.5/dist/bundles/mediabunny-aac-encoder.min.js'); } catch (e) {} throw new Error('не загрузилась библиотека звука'); }
 async function voice(M, input) {
-  if (self.AudioDecoder) { const tr = await input.getPrimaryAudioTrack(); if (!tr) return null; if (await tr.canDecode()) { const parts = []; let end = 0, sr = 48000, ch = 1; for await (const w of new M.AudioBufferSink(tr).buffers(0, R.len)) { parts.push(w); sr = w.buffer.sampleRate; ch = w.buffer.numberOfChannels; end = Math.max(end, w.timestamp + w.buffer.duration); }
+  if (self.AudioDecoder) { const tr = await input.getPrimaryAudioTrack(); if (!tr) return null; if (await tr.canDecode()) { const parts = []; let end = 0, sr = 48000, ch = 1; for await (const w of new M.AudioBufferSink(tr).buffers(0, 600)) { parts.push(w); sr = w.buffer.sampleRate; ch = w.buffer.numberOfChannels; end = Math.max(end, w.timestamp + w.buffer.duration); }
     const o = new AudioBuffer({ length: Math.ceil(end * sr) + 1, sampleRate: sr, numberOfChannels: Math.min(2, ch) }); parts.forEach(w => { const s = Math.round(w.timestamp * sr); for (let c = 0; c < o.numberOfChannels; c++) { const d = w.buffer.getChannelData(c); o.copyToChannel(s < 0 ? d.subarray(-s) : d, c, Math.max(0, s)); } }); return o; } }
   const o = new M.Output({ format: new M.Mp4OutputFormat(), target: new M.BufferTarget() }), cn = await M.Conversion.init({ input, output: o, video: { discard: true } });
   if (cn.isValid) { await cn.execute(); return new OfflineAudioContext(2, 1, 48000).decodeAudioData(o.target.buffer); }
@@ -205,17 +346,16 @@ async function voice(M, input) {
 }
 async function fast(on) {
   if (!self.VideoEncoder) throw new Error('нет быстрой сборки в этом браузере');
-  const M = await lib(); if (!await M.canEncodeVideo('avc', { width: W, height: H, bitrate: 8e6 })) throw new Error('браузер не кодирует H.264');
+  const M = await lib(), RATE = 1e7; if (!await M.canEncodeVideo('avc', { width: W, height: H, bitrate: RATE })) throw new Error('браузер не кодирует H.264');
   let own = 'звук кодирует браузер'; if (!await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 })) { await aac(); self.MediabunnyAacEncoder.registerAacEncoder(); own = 'звук кодирует библиотека'; }
-  const N = Math.round(R.len * FPS), c0 = document.createElement('canvas'); c0.width = W; c0.height = H; const c = c0.getContext('2d', { alpha: false });
-  let input = null, frames = null, out = null;
+  const N = Math.round(len * FPS), c0 = document.createElement('canvas'); c0.width = W; c0.height = H; const c = c0.getContext('2d', { alpha: false });
+  let frames = null, made = null;
   try {
-  if (V) { input = new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }); const tr = await input.getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); frames = new M.CanvasSink(tr, { width: W, height: H, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (let i = 0; i < N; i++) yield i / FPS + .001; })()); }
-  const mixer = new OfflineAudioContext(2, Math.ceil(R.len * 48000), 48000); sounds(mixer, mixer.destination, 0, 0);
-  if (V) { const b = await voice(M, input); if (b) { const s = mixer.createBufferSource(); s.buffer = b; s.connect(mixer.destination); s.start(0); } }
-  const mix = await mixer.startRendering(); out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-  const vs = new M.CanvasSource(c0, { codec: 'avc', bitrate: 8e6, keyFrameInterval: 2 }), as = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
-  out.addVideoTrack(vs, { frameRate: FPS }); out.addAudioTrack(as); await out.start(); let bg = null;
+  if (V) { const tr = await new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); frames = new M.CanvasSink(tr, { width: W, height: H, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (const k of K) for (let i = 0; i < k.n; i++) yield k.a + i / FPS + .001; })()); }
+  glue(); const mixer = new OfflineAudioContext(2, Math.ceil(len * 48000), 48000); sounds(mixer, mixer.destination, 0, 0);
+  const mix = await mixer.startRendering(); made = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const vs = new M.CanvasSource(c0, { codec: 'avc', bitrate: RATE, keyFrameInterval: 2 }), as = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
+  made.addVideoTrack(vs, { frameRate: FPS }); made.addAudioTrack(as); await made.start(); let bg = null;
   for (let i = 0; i < N; i++) {
     if (off) throw new Error('отменено');
     if (frames) { const w = (await frames.next()).value; if (w) bg = w.canvas; }
@@ -223,46 +363,45 @@ async function fast(on) {
     if (i % FPS === 0) { const a = i / FPS * 48000, n = Math.min(48000, mix.length - a); if (n > 0) { const p = new AudioBuffer({ length: n, sampleRate: 48000, numberOfChannels: 2 }); for (let k = 0; k < 2; k++) p.copyToChannel(mix.getChannelData(k).subarray(a, a + n), k); await as.add(p); } }
     if (i % 6 === 0) { on(i / N); await new Promise(y => setTimeout(y)); }
   }
-  await out.finalize(); ext = 'mp4'; return [new Blob([out.target.buffer], { type: 'video/mp4' }), 'быстрый способ, ' + own];
-  } catch (e) { try { frames && await frames.return(); } catch (x) {} try { out && await out.cancel(); } catch (x) {} throw e; }
+  await made.finalize(); ext = 'mp4'; return [new Blob([made.target.buffer], { type: 'video/mp4' }), 'быстрый способ, ' + own];
+  } catch (e) { try { frames && await frames.return(); } catch (x) {} try { made && await made.cancel(); } catch (x) {} throw e; }
 }
 async function slow(on) {
   if (!self.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('браузер не умеет записывать видео');
   const c0 = document.createElement('canvas'); c0.width = W; c0.height = H; const c = c0.getContext('2d', { alpha: false }), a = ac(), dest = a.createMediaStreamDestination(), st = c0.captureStream(FPS); st.addTrack(dest.stream.getAudioTracks()[0]);
   const type = ['video/mp4;codecs=avc1.64002a,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(x => MediaRecorder.isTypeSupported(x)); if (!type) throw new Error('нет подходящего формата');
-  let bg = null; const shot = () => { if (V && V.el.readyState > 1) { if (!bg) { bg = document.createElement('canvas'); bg.width = W; bg.height = H; } fit(bg.getContext('2d', { alpha: false }), V.el, V.w, V.h, 0, 0, W, H); } return bg; };
-  if (V) { V.node ||= a.createMediaElementSource(V.el); V.node.connect(dest); await new Promise(y => { V.el.addEventListener('seeked', y, { once: true }); setTimeout(y, 1500); V.el.currentTime = 0; }); }
-  const r = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 }), parts = [], done = new Promise((y, n) => { r.onstop = y; r.onerror = e => n(e.error || new Error('запись прервалась')); }); r.ondataavailable = e => parts.push(e.data);
-  frame(c, 0, shot()); if (V) await V.el.play(); r.start(1000); const s0 = performance.now(), src = sounds(a, dest, a.currentTime, 0);
-  const next = f => { let once = 0; const go = () => once++ || f(performance.now()); requestAnimationFrame(go); setTimeout(go, 45); };
-  await new Promise(y => { const f = n => { const x = V ? V.el.currentTime : (n - s0) / 1000; if (off || x >= R.len - .02 || (V && V.el.ended)) return y(); frame(c, Math.max(0, x), shot()); on(Math.max(0, x) / R.len); next(f); }; next(f); });
-  if (V) { V.el.pause(); V.node.disconnect(); V.node.connect(a.destination); } src.forEach(s => { try { s.stop(); } catch (e) {} }); r.stop(); await done; if (V) V.el.currentTime = t; if (off) throw new Error('отменено');
+  const was = t, shot = () => V ? grab() : null; t = 0; if (V) { hold(W, H); await new Promise(y => { V.el[0].addEventListener('seeked', y, { once: true }); setTimeout(y, 1500); V.el[0].currentTime = src(0) + .001; }); }
+  const r = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 1e7, audioBitsPerSecond: 192e3 }), parts = [], end = new Promise((y, n) => { r.onstop = y; r.onerror = e => n(e.error || new Error('запись прервалась')); }); r.ondataavailable = e => parts.push(e.data);
+  frame(c, 0, shot()); r.start(1000); go(dest); const next = f => { let once = 0; const go = () => once++ || f(); requestAnimationFrame(go); setTimeout(go, 45); };
+  await new Promise(y => { const f = () => { t = clock(); if (off || t >= len - .02) return y(); if (V) follow(); frame(c, t, shot()); on(t / len); next(f); }; next(f); });
+  halt(); r.stop(); await end; t = was; if (V) { hold(cv.width, cv.height); seek(t); } if (off) throw new Error('отменено');
   ext = /mp4/.test(type) ? 'mp4' : 'webm'; return [new Blob(parts, { type: type.split(';')[0] }), 'запасной способ, запись в реальном времени'];
 }
 /* ---------- итог на экране: его хватает одного снимка ---------- */
 const mb = v => (v >= 1e8 ? Math.round(v / 1e6) : f1(v / 1e6)) + ' МБ', part = (w, h, sec, bytes) => `${w}\u00a0×\u00a0${h}, ${f1(sec)}\u00a0с, ${mb(bytes).replace(' ', '\u00a0')}`;
 const who = () => { const u = navigator.userAgent, d = (u.match(/iPhone|iPad|Android|Windows|Macintosh|Linux/) || ['неизвестно'])[0], b = u.match(/(CriOS|FxiOS|EdgiOS|YaBrowser|Firefox|Chrome|Version)\/(\d+(?:\.\d+)?)/); return d + (b ? ', ' + ({ CriOS: 'Chrome', EdgiOS: 'Edge', FxiOS: 'Firefox', Version: 'Safari' }[b[1]] || b[1]) + ' ' + b[2] : ''); };
-const from = () => V ? part(V.w, V.h, V.el.duration, V.file.size) + (/\.(\w{2,4})$/.test(V.file.name) ? ', ' + RegExp.$1.toUpperCase() : '') : 'пример';
+const from = () => V ? part(V.w, V.h, V.dur, V.file.size) + (/\.(\w{2,4})$/.test(V.file.name) ? ', ' + RegExp.$1.toUpperCase() : '') : 'пример';
 function report(head, note, rows, ok) {
-  $('sv').classList.toggle('ok', !!ok);  $('sh').textContent = head; $('ss').textContent = note; $('sb').parentNode.hidden = true; const d = $('rp'); d.textContent = ''; d.hidden = false;
+  $('sv').classList.toggle('ok', !!ok); $('sh').textContent = head; $('ss').textContent = note; $('sb').parentNode.hidden = true; const d = $('rp'); d.textContent = ''; d.hidden = false;
   rows.forEach(([k, v]) => { if (!v) return; const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); });
 }
 /* если браузер закрыл страницу посреди сборки, при следующем открытии скажем об этом */
 const memo = o => { try { o ? localStorage.setItem('build', JSON.stringify(o)) : localStorage.removeItem('build'); } catch (e) {} };
 $('save').onclick = async () => {
-  if (playing) stop(); ac(); let free = null; if (V) { V.el.muted = true; free = V.el.play().then(() => V.el.pause()).catch(() => {}).then(() => V.el.muted = false); }
-  off = false; blob = null; sel = null; changed(); const c1 = document.createElement('canvas'); c1.width = 432; c1.height = 768; const p1 = c1.getContext('2d'); p1.setTransform(.4, 0, 0, .4, 0, 0); frame(p1, t); $('sp').poster = c1.toDataURL('image/jpeg', .8);
+  if (R.id && !V) { $('oe').textContent = 'Сначала выберите видео'; return $('op').showModal(); }
+  if (playing) stop(); ac(); if (V) V.el.forEach(e => e.play().then(() => e.pause()).catch(() => {}));
+  off = false; blob = null; sel = zone = joint = null; changed(); const c1 = document.createElement('canvas'); c1.width = 432; c1.height = 768; const p1 = c1.getContext('2d'); p1.setTransform(.4, 0, 0, .4, 0, 0); frame(p1, t, V ? grab() : null); $('sp').poster = c1.toDataURL('image/jpeg', .8);
   const src = from(); let mark = -1; const ui = p => { const n = Math.round(p * 100); $('sb').style.width = n + '%'; $('ss').textContent = `${n} %. Не закрывайте страницу`; if (n - mark >= 5) { mark = n; memo({ src, p: n }); } };
   $('sv').classList.remove('ok'); $('sh').textContent = 'Собираю на этом устройстве'; $('sb').parentNode.hidden = false; $('sp').hidden = $('sg').hidden = $('rp').hidden = true; $('sp').removeAttribute('src'); $('sx').textContent = 'Отменить'; ui(0); $('sv').showModal();
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
-  await Promise.race([Promise.all([heard, free]), new Promise(y => setTimeout(y, 4000))]);
-  const s = performance.now(); let why = '';
+  await Promise.race([heard, new Promise(y => setTimeout(y, 4000))]);
+  const s = performance.now(), cuts = R.id ? `${R.name}, склеек ${K.length - 1}` : ''; let why = '';
   try {
     let r; try { r = await fast(ui); } catch (e) { if (off) throw e; why = e.message || String(e); $('sh').textContent = 'Собираю запасным способом'; r = await slow(ui); }
     blob = r[0]; const sec = (performance.now() - s) / 1000;
-    report('Ролик готов', IOS ? 'Нажмите кнопку и выберите «Сохранить видео»' : 'Осталось сохранить', [['Готовый', part(W, H, R.len, blob.size)], ['Исходник', src], ['Собрал за', `${f1(sec)}\u00a0с, ${r[1]}`], ['Причина', why], ['Устройство', who()]], true);
+    report('Ролик готов', IOS ? 'Нажмите кнопку и выберите «Сохранить видео»' : 'Осталось сохранить', [['Готовый', part(W, H, len, blob.size)], ['Исходник', src], ['Шаблон', cuts], ['Собрал за', `${f1(sec)}\u00a0с, ${r[1]}`], ['Причина', why], ['Устройство', who()]], true);
     $('sp').src = URL.createObjectURL(blob); $('sp').hidden = $('sg').hidden = false; $('sx').textContent = 'Вернуться к правке';
-  } catch (e) { if (!off) { report('Ролик не собрался', 'Сделайте снимок этого экрана. Правки можно скопировать строкой внизу страницы', [['Ошибка', e.message || String(e)], ['До неё', why], ['Исходник', src], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; } }
+  } catch (e) { if (!off) { report('Ролик не собрался', 'Сделайте снимок этого экрана. Правки можно скопировать строкой внизу страницы', [['Ошибка', e.message || String(e)], ['До неё', why], ['Исходник', src], ['Шаблон', cuts], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; } }
   memo(null); try { wake && wake.release(); } catch (e) {}
 };
 
@@ -276,29 +415,32 @@ $('sg').onclick = async () => {
 };
 $('sx').onclick = () => { off = true; $('sv').close(); }; $('sv').addEventListener('close', () => { if ($('sv').open) return; off = true; $('sp').pause(); }); /* событие приходит с опозданием, окно уже может быть открыто под новую сборку */
 
-/* ---------- запасной путь: правки строкой ---------- */
+/* ---------- правки строкой: по ней их повторит чат ---------- */
 function line() {
-  const o = JSON.parse(orig), out = [], pc = v => Math.round(v * 100) + ' %', nm = i => i.k === 'pic' ? `картинка на ${f1(i.a)} с` : `титр «${i.text.replace(/\n/g, ' ')}»`;
-  o.items.forEach(a => { const b = R.items.find(i => i.id === a.id); if (!b) return out.push('убрать: ' + nm(a)); const d = []; if (a.text !== b.text) d.push(`текст «${b.text.replace(/\n/g, ' ')}»`); if ((a.hot || []).join() !== (b.hot || []).join()) d.push('на плашке ' + ((b.hot || []).join(', ') || 'ничего'));
-    if (a.x !== b.x || a.y !== b.y) d.push(`центр ${pc(b.x)} по ширине, ${pc(b.y)} по высоте`); if (a.w !== b.w) d.push('ширина ' + pc(b.w)); if (a.s !== b.s) d.push('размер ' + pc(b.s)); if (a.a !== b.a || a.b !== b.b) d.push(`время ${f1(b.a)}–${f1(b.b)} с`); if (a.src !== b.src) d.push('другая картинка, пришлю файлом'); if (!a.snd !== !b.snd) d.push(b.snd ? 'со звуком' : 'без звука'); if (d.length) out.push(nm(a) + ': ' + d.join(', ')); });
-  if (JSON.stringify(o.sub) !== JSON.stringify(R.sub)) out.push(`все титры сбоку: центр ${pc(R.sub.x)} по ширине, ${pc(R.sub.y)} по высоте, размер ${pc(R.sub.s)}`);
-  R.items.filter(i => !o.items.some(a => a.id === i.id)).forEach(i => out.push(`добавить ${nm(i)}: ${f1(i.a)}–${f1(i.b)} с, центр ${pc(i.x)} и ${pc(i.y)}`));
-  return out.length ? 'Правки к ролику:\n' + out.map((x, i) => `${i + 1}. ${x}`).join('\n') : 'Правок нет';
+  const o = JSON.parse(orig), L = [], pc = v => Math.round(v * 100) + ' %', nm = i => i.k === 'pic' ? `картинка на ${f1(i.a)} с` : i.k === 'cam' ? `наезд на ${f1(i.a)} с` : `титр «${name(i)}»`, iv = a => a.map(([x, y]) => `${f1(x)}–${f1(y)}`).join(', ');
+  const cut = minus(o.keep, R.keep), ret = minus(R.keep, o.keep); if (cut.length) L.push(`вырезать из исходника: ${iv(cut)} с`); if (ret.length) L.push(`вернуть из исходника: ${iv(ret)} с`);
+  o.items.forEach(a => { const b = R.items.find(i => i.id === a.id); if (!b) return L.push('убрать: ' + nm(a)); const d = []; if (a.text !== b.text) d.push(`текст «${b.text.replace(/\n/g, ' ')}»`); if ((a.txt || []).join() !== (b.txt || []).join()) d.push(`текст «${b.txt.join(' / ')}»`); if ((a.hot || []).join() !== (b.hot || []).join()) d.push('на плашке ' + ((b.hot || []).join(', ') || 'ничего'));
+    if (a.x !== b.x || a.y !== b.y) d.push(`место ${pc(b.x)} по ширине, ${pc(b.y)} по высоте`); if (a.w !== b.w) d.push('ширина ' + pc(b.w)); if (a.s !== b.s) d.push('размер ' + pc(b.s)); if (a.a !== b.a || a.b !== b.b) d.push(`время исходника ${f1(b.a)}–${f1(b.b)} с`); if (a.src !== b.src) d.push('другая картинка, пришлю файлом'); if (!a.snd !== !b.snd) d.push(b.snd ? 'со звуком' : 'без звука'); if (d.length) L.push(nm(a) + ': ' + d.join(', ')); });
+  if (JSON.stringify(o.sub) !== JSON.stringify(R.sub)) L.push(`все титры: место ${pc(R.sub.x)} по ширине, ${pc(R.sub.y)} по высоте, размер ${pc(R.sub.s)}`);
+  R.items.filter(i => !o.items.some(a => a.id === i.id)).forEach(i => L.push(`добавить ${nm(i)}: ${f1(i.a)}–${f1(i.b)} с исходника, место ${pc(i.x)} и ${pc(i.y)}`));
+  return L.length ? 'Правки к ролику:\n' + L.map((x, i) => `${i + 1}. ${x}`).join('\n') : 'Правок нет';
 }
 $('line').onclick = async () => { const s = line(); try { await navigator.clipboard.writeText(s); $('line').textContent = 'Скопировано'; } catch (e) { const a = document.createElement('textarea'); a.value = s; a.rows = 6; $('line').after(a); a.select(); } setTimeout(() => $('line').textContent = 'Скопировать правки строкой', 2200); };
 
 /* ---------- запуск ---------- */
+const dec = new OfflineAudioContext(1, 1, 48000);
+const heard = Promise.all([SNAP, 'pop'].map(n => fetch(`snd/${n}.wav`).then(r => r.arrayBuffer()).then(sound).then(s => { SND[n] = s; }).catch(() => {})));
 (async () => {
+  const wide = () => { U = W / (cv.clientWidth || 270); }; wide();
   $('pl').innerHTML = PLAY; const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r; };
-  await Promise.all(['bg', 'water', 'window', 'plant', 'cup'].map(async n => { const [c, u] = await photo(new Blob([await (await get(`img/${n}.svg`)).text()], { type: 'image/svg+xml' }), 1920); IMG[n] = c; URLS[n] = u; }));
-  orig = snap(); changed(); seek(t);
+  await Promise.allSettled(['bg', 'water', 'window', 'plant', 'cup'].map(async n => { const [c, u] = await photo(new Blob([await (await get(`img/${n}.svg`)).text()], { type: 'image/svg+xml' }), 1920); IMG[n] = c; URLS[n] = u; })); /* картинки примера не дошли – страница всё равно работает */
+  cutlist(); orig = snap(); changed(); seek(t);
   /* кадр виден сразу, а сохранять можно, когда загрузился шрифт титров */
   try { await Promise.race([document.fonts.load('600 88px Onest', 'абвАБ1'), new Promise(y => setTimeout(y, 4000))]); } catch (e) {}
-  paint(); $('save').disabled = false; document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', paint); addEventListener('resize', () => seek(t));
+  paint(); $('save').disabled = false; document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', paint); addEventListener('resize', () => { wide(); seek(t); });
   let old = null; try { old = JSON.parse(localStorage.getItem('build')); } catch (e) {} memo(null);
   if (old) { report('Прошлая сборка прервалась', `Страница закрылась на ${+old.p || 0} %. Сделайте снимок этого экрана и попробуйте ещё раз`, [['Исходник', String(old.src || '')], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; $('sv').showModal(); }
+  try { await fromLink(); } catch (e) { $('hint').textContent = 'Ссылка с шаблоном повреждена, откройте файл: «Открыть»'; }
   lib().catch(() => {});
 })();
-const dec = new OfflineAudioContext(1, 1, 48000);
-const heard = Promise.all([SNAP, 'pop'].map(n => fetch(`snd/${n}.wav`).then(r => r.arrayBuffer()).then(b => dec.decodeAudioData(b)).then(b => { let p = 0; for (const v of b.getChannelData(0)) p = Math.max(p, Math.abs(v)); SND[n] = { b, g: Math.min(4, .42 / (p || .42)) }; }).catch(() => {})));
 }
