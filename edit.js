@@ -7,8 +7,8 @@ const W = 1080, H = 1920, FPS = 30, IMG = {};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, p) => a + (b - a) * p, f1 = v => v.toFixed(1).replace('.', ','), clean = w => w.toLowerCase().replace(/[.,!?…:;«»"()]/g, '').replace(/^[–—-]+|[–—-]+$/g, '');
 /* R – открытый ролик, t – какой сейчас момент на экране, K – куски видео подряд, len – длина готового ролика */
 let R = null, t = 0, K = [], len = 0;
-/* что страница делает по-своему: пересчитали время, пора перерисовать, сохранить правку, чем закрасить кадр, пока видео нет */
-const HOST = { cut() {}, view() {}, saved() {}, empty() {} };
+/* что страница делает по-своему: пересчитали время, пора перерисовать, сохранить правку, чем закрасить кадр, пока видео нет, догрузить толщины шрифтов, которые попросил код приёма */
+const HOST = { cut() {}, view() {}, saved() {}, empty() {}, async more() {} };
 const leaf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, RULE = leaf(8, 8).getContext('2d'); /* RULE – холст, на котором только измеряем */
 
 /* ---------- время. Всё привязано к секундам исходника: убрали кусок – титры сами встали на место ---------- */
@@ -42,7 +42,7 @@ const ink = (c, q) => { face(c, q.w, q.fs, q.font, q.it); c.textRendering = 'geo
 const metr = (c, q, s) => { const k = `${fontsAt}|${q.it ? 'i' : ''}${q.w}|${q.font}|${s}`; let m = WID.get(k); if (!m) { if (WID.size > 4000) WID.clear(); ink(c, { ...q, fs: 200 }); const t = c.measureText(s); WID.set(k, m = { w: t.width / 200, h: (t.actualBoundingBoxAscent + t.actualBoundingBoxDescent) / 200 || .5 }); } return m; };
 const wid = (c, q, s) => (metr(c, q, s).w + Math.max(0, [...s].length - 1) * (q.track || 0)) * q.fs;
 /* главное слово: свой вид у заголовка или титров заменяет общий look.hot целиком, отличия одного титра ложатся сверху */
-const chief = (l, base, st = {}) => ({ ...(base.hot || l.hot), ...st.hot }), marks = it => { const m = chief(R.look, R.look[it.k === 'ttl' ? 'ttl' : 'sub'], it.st); return !!(m.bg || m.fill || m.font || m.w || m.it || m.up || (m.k || 1) !== 1); };
+const chief = (l, base, st = {}) => ({ ...(base.hot || l.hot), ...st.hot }), marks = it => { const m = chief(R.look, R.look[it.k === 'ttl' ? 'ttl' : 'sub'], it.st); return !!(m.bg || m.fill || m.font || m.w || m.it || m.up || m.sh || m.dim || (m.k || 1) !== 1); };
 /* вид строки номер i и главного слова в ней. Описаний меньше, чем строк, – последнее действует и дальше. st у титра сильнее вида из look */
 function manner(c, it) {
   const base = R.look[it.k === 'ttl' ? 'ttl' : 'sub'], st = it.st || {}, q = { ...base, ...st }, rows = q.rows && q.rows.length ? q.rows : [{}], k = st.size && base.size ? st.size / base.size : 1, m = chief(R.look, base, st), memo = [];
@@ -115,6 +115,8 @@ async function feel(L) {
       else { c.setTransform(k, 0, 0, k, (i.w - W) / 2 * k, (i.h - H) / 2 * k); (KIT(i).sheet ? strip : fx)(c, { ...i, x: .5, y: .5, s: 1 }, time, 1); }
     } catch (e) {}
     const d = c.getImageData(0, 0, w, h).data; let ink = null; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) ink = grow(grow(ink, x / k, y / k), (x + 1) / k, (y + 1) / k); INK[key] = ink; TB[key] = tb; }
+  /* код попросил толщину шрифта, которой ещё не было: место слов измеряем заново, уже с ней */
+  const js = L.filter(i => i.k === 'fx' && KIT(i).js); if (js.length && await HOST.more(js.map(i => i.ref))) { for (const i of js) { delete INK[tkey(i)]; delete TB[tkey(i)]; } await feel(L); }
 }
 /* место приёма на экране: слова внутри рамки, рисунку вокруг них за рамку можно */
 function spot(i) {
@@ -149,6 +151,10 @@ function text(c, it, e = 1e9, calm = true, part = 0) {
   const ty = calm ? null : q.type ? typed(L, q.type.cps || 30, +q.type.rows || 99, dur, .6) : IN === 'letters' ? typed(L, 30, 99, dur, .4) : null, now = ty && e < ty.end ? ty.T : null;
   if (q.dim && q.dim.o && !lay) c.drawImage(L['dusk' + part] ||= dusk(V, q.dim.o), 0, 0, W, H);
   const born = (i, j) => { const B = now && now[i][j]; return !B || B[0] < 0 ? 1 : clamp((e - B[0]) / .12, 0, 1); }; /* при печати плашка появляется вместе с первой буквой */
+  /* слова, которые ещё не сказаны, бледнее. Время слов чат кладёт в say, без него делим время титра по буквам */
+  let said = null; if (q.later < 1) { const N = L.lines.flatMap(o => o.a), S = N.reduce((s, u) => s + [...u.s].length + 1, 0), T = Array.isArray(it.say) && it.say.length === N.length ? it.say.map(v => out(v) - it.A) : null; let n = 0; said = new Map(N.map((u, i) => { const t = T ? T[i] : n / S * dur * .9; n += [...u.s].length + 1; return [u, mix(q.later, 1, clamp((e - t) / .1 + .5, 0, 1))]; })); }
+  /* дымка только под главным словом. Появляется вместе с ним */
+  if (m.dim && m.dim.o && !lay) { const A = V.flatMap(o => o.a.map((u, j) => u.hot && { x0: o.x0 + u.x, y: o.y, w: u.m, h: u.q.fs * (u.q.sy || 1), a: born(L.lines.indexOf(o), j) * (said ? said.get(u) : 1) }).filter(Boolean)), a = Math.max(0, ...A.map(u => u.a)); if (a) { const g = c.globalAlpha; c.globalAlpha *= a; c.drawImage(L['haze' + part] ||= dusk(A, m.dim.o), 0, 0, W, H); c.globalAlpha = g; } }
   /* плашки: под всем титром, под строкой, под главным словом. Соседние главные слова стоят на одной плашке */
   const sheet = (b, x, y, w, h, r, a = 1) => { if (a <= 0) return; c.save(); c.globalAlpha *= (b.o ?? 1) * a; c.fillStyle = b.fill1 || b.fill; if (b.rot) { c.translate(x + w / 2, y + h / 2); c.rotate(b.rot * Math.PI / 180); c.translate(-x - w / 2, -y - h / 2); } rr(c, x, y, w, h, r); c.fill(); c.restore(); }, whole = V.filter(o => o.plate && o.plate.all);
   if (whole.length) { const b = whole[0].plate, z = whole[0].h, x = Math.min(...whole.map(o => o.x0)) - b.px * z, y = Math.min(...whole.map(o => o.y - .6 * o.h)) - rim(b, 'pt', .05) * z; sheet(b, x, y, Math.max(...whole.map(o => o.x0 + o.w)) + b.px * z - x, Math.max(...whole.map(o => o.y + .6 * o.h)) + rim(b, 'pb', .05) * z - y, (b.r || 0) * z); }
@@ -156,12 +162,11 @@ function text(c, it, e = 1e9, calm = true, part = 0) {
     const i = L.lines.indexOf(o); if (o.plate && !o.plate.all) sheet(o.plate, o.x0 - o.sd, o.y - (.6 + o.pt) * o.h, o.w + 2 * o.sd, (1.2 + o.pt + o.pb) * o.h, (o.plate.r || 0) * o.h, born(i, 0));
     if (o.tag) for (let j = 0; j < o.a.length; j++) if (o.a[j].hot) { let n = j; while (o.a[n + 1] && o.a[n + 1].hot) n++; const u = o.a[j], F = u.q.fs, z = F * (u.q.sy || 1), x = o.x0 + u.x - m.px * F; sheet({ ...m, fill1: m.bg }, x, o.y - z * (.5 + o.pt), o.x0 + o.a[n].x + o.a[n].m + m.px * F - x, z * (1 + o.pt + o.pb), (m.r || 0) * F, born(i, j)); j = n; }
   }
-  /* слова, которые ещё не сказаны, бледнее. Время слов чат кладёт в say, без него делим время титра по буквам */
-  let said = null; if (q.later < 1) { const N = L.lines.flatMap(o => o.a), S = N.reduce((s, u) => s + [...u.s].length + 1, 0), T = Array.isArray(it.say) && it.say.length === N.length ? it.say.map(v => out(v) - it.A) : null; let n = 0; said = new Map(N.map((u, i) => { const t = T ? T[i] : n / S * dur * .9; n += [...u.s].length + 1; return [u, mix(q.later, 1, clamp((e - t) / .1 + .5, 0, 1))]; })); }
-  /* сначала тени всех строк, потом буквы: тень нижней строки не ложится на верхнюю */
-  for (const pass of sh ? [1, 2] : [2]) L.lines.forEach((o, i) => V.includes(o) && o.a.forEach((u, j) => {
-    const z = u.q, sy = z.sy || 1, dark = pass === 1, light = said ? said.get(u) : 1; if (dark ? u.hot && o.tag : sh && light < 1 && !(u.hot && o.tag)) return;
-    c.save(); c.globalAlpha *= light; c.translate(o.x0 + u.x, o.y + .35 * z.fs * sy); if (u.v !== 1 || sy !== 1) c.scale(u.v, sy); ink(c, z); shade(c, dark ? sh : null, z.fs);
+  /* сначала тени всех строк, потом буквы: тень нижней строки не ложится на верхнюю. У главного слова тень может быть своя */
+  const hsh = lay ? null : m.sh;
+  for (const pass of sh || hsh ? [1, 2] : [2]) L.lines.forEach((o, i) => V.includes(o) && o.a.forEach((u, j) => {
+    const z = u.q, sy = z.sy || 1, dark = pass === 1, light = said ? said.get(u) : 1, own = u.hot && hsh || (u.hot && o.tag ? null : sh); if (dark ? !own : own && light < 1) return;
+    c.save(); c.globalAlpha *= light; c.translate(o.x0 + u.x, o.y + .35 * z.fs * sy); if (u.v !== 1 || sy !== 1) c.scale(u.v, sy); ink(c, z); shade(c, dark ? own : null, z.fs);
     if (z.fill2) { const g = c.createLinearGradient(-u.x / u.v, 0, (o.w - u.x) / u.v, 0); g.addColorStop(0, z.fill); g.addColorStop(1, z.fill2); c.fillStyle = g; } else c.fillStyle = lay && !o.plate && !(u.hot && o.tag) && ((it.k !== 'ttl' && !(u.hot && m.fill)) || pale(c, z.fill, scr.fill)) ? lay : z.fill;
     const put = (s, x) => { if (z.ol) { c.lineJoin = 'round'; c.lineWidth = z.fs * z.ol[1] * 2; c.strokeStyle = z.ol[0]; c.strokeText(s, x, 0); if (dark) shade(c); } c.fillText(s, x, 0); }, B = now && now[i][j];
     if (B && B[B.length - 1] + .12 > e) spell(c, z, u.s, (s, x, n) => { const p = B[n] < 0 ? 1 : up(clamp((e - B[n]) / .12, 0, 1)); if (p <= 0) return; c.save(); c.globalAlpha *= p; c.translate(0, 6 * (1 - p)); put(s, x); c.restore(); });
@@ -260,7 +265,7 @@ function raise(i) { const y = i.y, was = hides(i), few = i.k === 'pic' ? .34 : .
 const coded = time => R.kit ? R.items.filter(i => vis(i, time) && KIT(i).js && !Box.bad[i.ref]) : [], joinAt = time => R.kit && R.items.find(i => i.k === 'join' && vis(i, time));
 function give(i, time) {
   const L = R.look, d = i.B - i.A, p = clamp((time - i.A) / d, 0, 1), full = i.k !== 'fx', f = full ? R.face : visage(time), z = i.x === undefined ? { x: .5, y: .5, s: 1 } : i;
-  return { p, face: f ? full ? [f[0] * W, f[1] * H, f[2] * W, f[3] * H] : f.map((v, n) => n % 2 ? (v * H - z.y * H) / z.s + i.h / 2 : (v * W - z.x * W) / z.s + i.w / 2) : null, t: p * d, dur: d, w: full ? W : i.w, h: full ? H : i.h, txt: i.txt || [], img: i.img || [], col: { text: L.sub.fill, accent: L.hot.bg || L.hot.fill || L.sub.fill, dark: '#14161c', light: '#ffffff', ...L.col, ...i.col }, font: { main: L.sub.font, title: L.ttl.font, accent: L.hot.font || L.ttl.font, hand: L.hot.font || L.ttl.font, ...L.font } };
+  return { p, face: f ? full ? [f[0] * W, f[1] * H, f[2] * W, f[3] * H] : f.map((v, n) => n % 2 ? (v * H - z.y * H) / z.s + i.h / 2 : (v * W - z.x * W) / z.s + i.w / 2) : null, t: p * d, dur: d, w: full ? W : i.w, h: full ? H : i.h, txt: i.txt || [], img: i.img || [], col: { text: L.sub.fill, accent: L.hot.bg || L.hot.fill || L.sub.fill, dark: '#14161c', light: '#ffffff', ...L.col, ...i.col }, font: { main: L.sub.font, title: L.ttl.font, accent: L.hot.font || L.ttl.font, hand: L.hot.font || L.ttl.font, ...L.font }, wt: L.wt };
 }
 let pot = null;
 function plate(time, im, px) { const h = Math.round(px * H / W); if (!pot || pot.width !== px) pot = self.OffscreenCanvas ? new OffscreenCanvas(px, h) : leaf(px, h); const c = pot.getContext('2d', { alpha: false }); c.setTransform(px / W, 0, 0, px / W, 0, 0); footage(c, time, im); return pot.transferToImageBitmap ? pot.transferToImageBitmap() : pot; }
@@ -330,7 +335,7 @@ function tidy(T) {
     if (q.w === 'bold') q.w = 700; if (q.w === 'normal') q.w = 400; for (const n of ['w', 'size', 'line', 'track', 'sy', 'k', 'px', 'py', 'pt', 'pb', 'o', 'r', 'rot', 'later']) if (q[n] !== undefined && (q[n] = num(q[n])) === undefined) delete q[n]; for (const [n, z] of [['x', W], ['max', W], ['y', H]]) if (q[n] !== undefined && (q[n] = pc(q[n], undefined, z)) === undefined) delete q[n];
     const s = q.size || size || 58; for (const n of ['px', 'py', 'pt', 'pb', 'r']) if (q[n] > 2) q[n] /= s; if (Math.abs(q.track) > 1) q.track /= 100; for (const n of ['o', 'later']) if (q[n] > 1) q[n] = Math.min(1, q[n] / 100); if (q.size !== undefined && !(q.size > 4)) delete q.size;
     if (typeof q.sh === 'string') q.sh = [q.sh, .2]; if (q.sh !== undefined && !(Array.isArray(q.sh) && typeof q.sh[0] === 'string')) delete q.sh; else if (q.sh) q.sh = [q.sh[0], num(q.sh[1], .2), num(q.sh[2], 0)].map(v => v > 2 ? v / s : v); if (q.ol !== undefined && !(Array.isArray(q.ol) && num(q.ol[1]) > 0)) delete q.ol; else if (q.ol) q.ol = [q.ol[0], q.ol[1] > 1 ? q.ol[1] / s : num(q.ol[1])];
-    if (typeof q.bg === 'string') { if (!size) q.bg = { fill: q.bg }; } if (obj(q.bg)) { neat(q.bg, s); q.bg.px ??= .25; if (!q.bg.fill) delete q.bg; } if (q.dim > 0) q.dim = { o: num(q.dim) }; if (q.dim !== undefined && !(obj(q.dim) && num(q.dim.o) > 0)) delete q.dim; if (q.type !== undefined && !obj(q.type)) q.type = q.type ? { cps: q.type > 1 ? num(q.type) : 30 } : undefined; if (q.fit && !['size', 'stretch', 'words'].includes(q.fit)) delete q.fit; if (q.in && !['soft', 'letters', 'jump'].includes(q.in)) delete q.in;
+    if (typeof q.bg === 'string') { if (!size) q.bg = { fill: q.bg }; } if (obj(q.bg)) { neat(q.bg, s); q.bg.px ??= .25; if (!q.bg.fill) delete q.bg; } if (q.dim > 0) q.dim = { o: q.dim }; if (q.dim !== undefined) { const v = obj(q.dim) ? num(q.dim.o) : 0; if (v > 0) q.dim = { o: Math.min(1, v > 1 ? v / 100 : v) }; else delete q.dim; } if (q.type !== undefined && !obj(q.type)) q.type = q.type ? { cps: q.type > 1 ? num(q.type) : 30 } : undefined; if (q.fit && !['size', 'stretch', 'words'].includes(q.fit)) delete q.fit; if (q.in && !['soft', 'letters', 'jump'].includes(q.in)) delete q.in;
     if (q.rows !== undefined) { q.rows = (Array.isArray(q.rows) ? q.rows : [q.rows]).filter(obj); q.rows.forEach(r => neat(r, 0)); if (!q.rows.length) delete q.rows; } if (obj(q.hot)) neat(q.hot, s); else if (q.hot !== undefined && !Array.isArray(q.hot)) delete q.hot; return q;
   };
   neat(l.sub, 0); neat(l.ttl, 0); neat(l.hot, l.sub.size); for (const q of [l.sub, l.ttl]) { q.size ??= 58; q.line ??= 1.28; q.max ??= .8; if (obj(q.hot)) q.hot = { r: .14, px: .17, ...q.hot }; else delete q.hot; }
@@ -340,7 +345,10 @@ function tidy(T) {
   if (obj(l.screen)) { l.screen = { fill: '#f4f1ec', text: '#14161c', ...scene(l.screen) }; if (!l.screen.kind) delete l.screen; } else delete l.screen;
   if (l.shade > 0) l.shade = { o: num(l.shade) }; if (obj(l.shade) && num(l.shade.o) > 0) { const o = num(l.shade.o); l.shade = { o: Math.min(.95, o > 1 ? o / 100 : o), where: ['top', 'bottom'].includes(l.shade.where) ? l.shade.where : 'all' }; } else delete l.shade;
   if (obj(l.pic)) album(l.pic); else delete l.pic;
+  /* толщина букв и тень, которые приём берёт у стиля */
+  if (obj(l.wt)) { const o = {}; for (const n of ['main', 'title', 'accent']) { const x = l.wt[n], y = obj(x) ? x : x === undefined ? null : { w: x }, r = {}; if (!y) continue; for (const f of ['w', 'b']) { const v = y[f] === 'bold' ? 700 : y[f] === 'normal' ? 400 : num(y[f]); if (v >= 1) r[f] = clamp(Math.round(v), 100, 900); } if (y.it !== undefined) r.it = !!y.it; o[n] = r; } if (l.wt.sh === false || num(l.wt.sh) === 0) o.sh = 0; l.wt = o; } else delete l.wt;
   let f = Array.isArray(T.face) ? T.face.map(x => num(x)) : obj(T.face) ? ['x', 'y', 'w', 'h'].map(k => num(T.face[k])) : []; if (f.length === 4 && f.every(x => x >= 0)) { if (f.some(x => x > 1.5)) f = v.w > 0 && v.h > 0 ? f.map((x, i) => x / (i % 2 ? v.h : v.w)) : []; if (f.length && (f[2] <= f[0] || f[3] <= f[1] || obj(T.face))) f = [f[0], f[1], f[0] + f[2], f[1] + f[3]]; T.face = f.length && f.every(x => x <= 1.2) ? f : undefined; } else T.face = undefined;
+  const lv = T.loud; T.loud = lv === 0 || lv === false || lv === '0' ? 0 : clamp(-Math.abs(num(lv, LOUD)), -30, -9);
   if (T.fonts !== undefined) T.fonts = (Array.isArray(T.fonts) ? T.fonts : [T.fonts]).map(x => obj(x) ? `${x.family || x.name}:${[].concat(x.weights || x.w || 400).join()}` : String(x));
   T.files = obj(T.files) || {};
   /* элементы ленты */
@@ -393,6 +401,7 @@ async function exam(kit) {
       if (L.length) WARN[ref] = L.join('; ');
     } catch (e) {}
   }
+  await HOST.more(R.items.map(i => i.ref));
 }
 
 /* ---------- как назвать элемент: коротко на ленте и целой фразой в правках ---------- */
@@ -408,10 +417,42 @@ function faults() {
 /* на краях куска звук гаснет за 6 мс, чтобы склейка не щёлкала */
 function splice(from, to, sr) { const f = Math.round(.006 * sr); for (const k of K) { const q = from.subarray(Math.round(k.a * sr), Math.round((k.a + k.n / FPS) * sr)), i0 = Math.round(k.at * sr), n = Math.min(q.length, to.length - i0); to.set(q.subarray(0, n), i0); for (let i = 0; i < Math.min(f, n >> 1); i++) { to[i0 + i] *= i / f; to[i0 + n - 1 - i] *= i / f; } } }
 const hits = () => R.items.filter(i => i.snd && i.B > i.A + .05), loud = peak => Math.min(4, .42 / (peak || .42)); /* loud – громкость звука приёма, чтобы все звучали одинаково */
+/* Громкость готового ролика в LUFS, так её измеряют площадки. −14 с пиком не выше −1 дБ обычно советуют для Reels. Свою можно написать в файле, поле loud; 0 – оставить как в исходнике */
+const LOUD = -14;
+/* сила звука за каждую десятую секунды с поправкой на слух, по стандарту BS.1770. Считаем один раз, вырезы её не меняют */
+function weigh(L, sr) {
+  const h = Math.round(sr / 10), E = new Float64Array(Math.ceil(L[0].length / h)), a = Math.tan(Math.PI * 1681.974450955533 / sr), b = Math.tan(Math.PI * 38.13547087602444 / sr), v = 10 ** (3.999843853973347 / 20), u = v ** .4996667741545416, q = a / .7071752369554196, r = b / .5003270373238773, A = 1 + q + a * a, B = 1 + r + b * b;
+  const b0 = (v + u * q + a * a) / A, b1 = 2 * (a * a - v) / A, b2 = (v - u * q + a * a) / A, a1 = 2 * (a * a - 1) / A, a2 = (1 - q + a * a) / A, c1 = 2 * (b * b - 1) / B, c2 = (1 - r + b * b) / B;
+  for (const d of L) for (let j = 0, i = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0; j < E.length; j++) {
+    let s = 0; for (const e = Math.min(d.length, i + h); i < e; i++) { const x = d[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2, z = y - 2 * y1 + y2 - c1 * z1 - c2 * z2; x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z; s += z * z; }
+    E[j] += s / h * 2 / L.length; if (Math.abs(z1) < 1e-20) z1 = z2 = 0; if (Math.abs(y1) < 1e-20) y1 = y2 = 0;
+  }
+  return E;
+}
+/* во сколько раз сделать голос громче. Паузы и тишину не считаем, поэтому ролик с паузами не выйдет громче обычного */
+function gain(E, L = K.flatMap(k => Array.from(E.subarray(Math.round(k.a * 10), Math.round((k.a + k.n / FPS) * 10))))) {
+  const mid = q => q.reduce((a, b) => a + b, 0) / q.length; let Q = L.map((_, i) => i > 2 ? (L[i] + L[i - 1] + L[i - 2] + L[i - 3]) / 4 : 0).filter(x => x > 1.17e-7);
+  if (!R.loud || !Q.length) return 1; const quiet = mid(Q) / 10; Q = Q.filter(x => x > quiet); return clamp(10 ** ((R.loud + .691) / 20) / Math.sqrt(mid(Q)), .1, 12);
+}
+/* ограничитель: громкий всплеск приглушаем чуть заранее и плавно отпускаем, чтобы звук не хрипел. Вернёт 1, если было что приглушать */
+function tamp(L, sr, top = .8) {
+  const h = 32, n = L[0].length, G = new Float32Array(Math.ceil(n / h) + 1).fill(1), down = h / (.004 * sr), up = h / (.12 * sr); let hot = 0;
+  for (const d of L) for (let j = 0, i = 0; i < n; j++) { let p = 0; for (const e = Math.min(n, i + h); i < e; i++) { const v = Math.abs(d[i]); if (v > p) p = v; } if (p > top) { G[j] = Math.min(G[j], top / p); hot = 1; } }
+  if (!hot) return 0; for (let j = G.length - 2; j >= 0; j--) G[j] = Math.min(G[j], G[j + 1] + down); for (let j = 1; j < G.length; j++) G[j] = Math.min(G[j], G[j - 1] + up);
+  for (const d of L) for (let j = 0, i = 0; i < n; j++) { const a = Math.min(G[j], j ? G[j - 1] : 1), b = Math.min(G[j], G[j + 1]), i0 = i; if (a === 1 && b === 1) { i += h; continue; } for (const e = Math.min(n, i + h); i < e; i++) d[i] *= a + (b - a) * (i - i0) / h; }
+  return 1;
+}
+/* голос ролика: куски подряд, ровная громкость, без перегруза. Звук приёма громче и тише вместе с роликом */
+function speech(from, to, sr, E) {
+  from.forEach((d, c) => splice(d, to[c], sr)); let g = gain(E);
+  /* ограничитель забирает немного громкости, поэтому второй раз добавляем то, что он забрал */
+  for (let n = 0; n < 2 && Math.abs(g - 1) > .02; n++) { for (const d of to) for (let i = 0; i < d.length; i++) d[i] *= g; if (!tamp(to, sr)) break; const q = weigh(to, sr); g = clamp(gain(q, Array.from(q)), 1, 1.5); }
+}
+const noise = g => g * (R.loud ? 10 ** ((R.loud + 19) / 20) : 1), level = L => tamp(L, 48000, R.loud ? .8 : .99); /* level – когда всё уже сложено */
 
 /* ---------- файл проверен, картинки, шрифты и приёмы загружены: собираем ролик и расставляем всё по местам ---------- */
 async function ready(T, dur, mine = []) {
-  R = { id: T.id || 'ролик', video: T.video, rev: T.rev, name: T.name, dur, kit: T.kit, fonts: T.fonts, mine, keep: T.keep.map(x => [...x]).sort((a, b) => a[0] - b[0]), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items };
+  R = { id: T.id || 'ролик', video: T.video, rev: T.rev, name: T.name, dur, kit: T.kit, fonts: T.fonts, mine, loud: T.loud ?? LOUD, keep: T.keep.map(x => [...x]).sort((a, b) => a[0] - b[0]), sub: { x: T.look.sub.x, y: T.look.sub.y, s: 1 }, look: T.look, face: T.face, items: T.items };
   for (const k in INK) { delete INK[k]; delete TB[k]; } sift(); for (const r in WARN) delete WARN[r]; SEEN.clear(); R.items.forEach(dress); cutlist(); await feel(R.items); dodge();
   R.items.forEach(i => i.k === 'fx' && !reads(i) && odd(`слова приёма ${i.id} (${i.ref || 'свой'}) выходят за рамку Reels, а сдвинуть его целиком нельзя: поправьте место слов в самом приёме`));
 }
@@ -580,12 +621,12 @@ function run(it) { seek(Math.max(0, it.A - .6)); until = Math.min(len, it.B + .4
 /* ---------- звук и просмотр: голос склеен заранее, картинку ведут два видео по очереди ---------- */
 let AC = null, live = [], c0 = 0, c1 = 0, w0 = 0, t0 = 0, arm = null, lead = .06;
 function ac() { if (!AC) { AC = new (self.AudioContext || self.webkitAudioContext)(); try { navigator.audioSession.type = 'playback'; } catch (e) {} } if (AC.state !== 'running') AC.resume(); return AC; }
+const tracks = b => Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c));
 function glue() {
-  if (!V || !V.pcm || V.cut) return; const p = V.pcm, sr = p.sampleRate, o = new AudioBuffer({ length: Math.ceil(len * sr) + 1, sampleRate: sr, numberOfChannels: p.numberOfChannels });
-  for (let c = 0; c < p.numberOfChannels; c++) splice(p.getChannelData(c), o.getChannelData(c), sr); V.cut = o;
+  if (!V || !V.pcm || V.cut) return; const p = V.pcm, sr = p.sampleRate, o = new AudioBuffer({ length: Math.ceil(len * sr) + 1, sampleRate: sr, numberOfChannels: p.numberOfChannels }); speech(tracks(p), tracks(o), sr, V.E); V.cut = o;
 }
 function sounds(c, dest, when, from, t0 = from) {
-  const L = hits().filter(i => SND[i.snd] && i.A >= t0 - .03).map(i => { const s = c.createBufferSource(), v = c.createGain(); s.buffer = SND[i.snd].b; v.gain.value = SND[i.snd].g; s.connect(v).connect(dest); s.start(when + Math.max(0, i.A - from)); return s; });
+  const L = hits().filter(i => SND[i.snd] && i.A >= t0 - .03).map(i => { const s = c.createBufferSource(), v = c.createGain(); s.buffer = SND[i.snd].b; v.gain.value = noise(SND[i.snd].g); s.connect(v).connect(dest); s.start(when + Math.max(0, i.A - from)); return s; });
   if (V && V.cut) { const s = c.createBufferSource(); s.buffer = V.cut; s.connect(dest); s.start(when, from); L.push(s); } return L;
 }
 function hold(w, h) { for (const [n, m] of [['hold', 'hc'], ['last', 'lc']]) { V[n] = document.createElement('canvas'); V[n].width = w; V[n].height = h; V[m] = V[n].getContext('2d', { alpha: false }); } V.lj = 0; }
@@ -720,14 +761,23 @@ async function fonts(L) {
   for (const [n, v] of Object.entries(got)) if (v === 1) odd(`шрифт «${n}» не загрузился из Google Fonts, показываю обычным`, 1); else if (v === 2) odd(`в шрифте «${n}» нет русских букв`, 1);
 }
 /* коробка в интернет не ходит, поэтому шрифты для приёмов она получает готовыми файлами */
-async function fontFiles(L) {
-  return (await Promise.all(google(L).map(async ({ n, url }) => { try {
-    const css = await (await fetch(url)).text(); return await Promise.all([...css.matchAll(/@font-face\s*{([^}]+)}/g)].map(m => q => (m[1].match(q) || [])[1]).filter(g => /U\+0000|U\+0301/i.test(g(/unicode-range:\s*([^;]+)/) || 'U+0000')).map(async g => ({ name: n, buf: await (await fetch(g(/url\(([^)]+)\)/))).arrayBuffer(), opt: { weight: g(/font-weight:\s*([^;]+)/) || '400', style: g(/font-style:\s*([^;]+)/) || 'normal', unicodeRange: g(/unicode-range:\s*([^;]+)/) || 'U+0-10FFFF' } })));
-  } catch (e) { return []; } }))).flat();
-}
+const cssOf = async url => { try { const r = await fetch(url); return r.ok ? await r.text() : ''; } catch (e) { return ''; } };
+const faces = async (n, css) => { try {
+  return await Promise.all([...css.matchAll(/@font-face\s*{([^}]+)}/g)].map(m => q => (m[1].match(q) || [])[1]).filter(g => /U\+0000|U\+0301/i.test(g(/unicode-range:\s*([^;]+)/) || 'U+0000')).map(async g => ({ name: n, buf: await (await fetch(g(/url\(([^)]+)\)/))).arrayBuffer(), opt: { weight: g(/font-weight:\s*([^;]+)/) || '400', style: g(/font-style:\s*([^;]+)/) || 'normal', unicodeRange: g(/unicode-range:\s*([^;]+)/) || 'U+0-10FFFF' } })));
+} catch (e) { return []; } };
+const fontFiles = async L => (await Promise.all(google(L).map(async ({ n, url }) => faces(n, await cssOf(url))))).flat();
+/* толщины, которые попросил код приёма, а в списке fonts их не было. Нет у шрифта такой – берём ближайшую, нет курсива – прямой. Спрашиваем про все варианты сразу, чтобы не ждать по очереди */
+let HAVE = new Set();
+HOST.more = async refs => {
+  const L = [...new Set(refs.flatMap(r => Box.asks.get(r) || []))].filter(x => !HAVE.has(x) && !(R && (R.mine || []).some(f => x.startsWith(f.name + ':'))) && google([x]).length && !/^(sans-serif|serif|monospace|cursive|system-ui|Arial|Helvetica|Georgia|Times New Roman):/i.test(x)); if (!L.length) return 0; L.forEach(x => HAVE.add(x));
+  const got = (await Promise.all(L.map(async x => {
+    const [n, w] = x.split(':'), v = parseInt(w), near = /i/.test(w) ? [x, `${n}:${v}`] : [v, v - 100, v + 100, v - 200, v - 300].filter(y => y > 99 && y < 901).map(y => `${n}:${y}`), ask = near.map(y => y !== x && HAVE.has(y) ? null : cssOf(google([y])[0].url));
+    for (let i = 0; i < near.length; i++) { const css = await ask[i]; if (css === null) return []; if (css) { HAVE.add(near[i]); return faces(n, css); } } return [];
+  }))).flat(); if (got.length) await Box.fonts(got); return got.length;
+};
 /* всё, что написано кодом, отдаём коробке заранее */
 async function boxed(kit, items, L, mine) {
-  const js = {}, pics = {}; for (const [r, x] of Object.entries(kit || {})) if (x.js) js[r] = x.js; if (!Object.keys(js).length) return Box.close();
+  const js = {}, pics = {}; for (const [r, x] of Object.entries(kit || {})) if (x.js) js[r] = x.js; HAVE = new Set(google(L).flatMap(f => f.all.map(([i, w]) => `${f.n}:${w}${i ? 'i' : ''}`))); Box.asks.clear(); if (!Object.keys(js).length) return Box.close();
   for (const n of [...items, ...Object.values(kit)].flatMap(i => i.img || [])) if (IMG[n]) pics[n] = IMG[n]; await Box.load({ kit: js, imgs: pics, fonts: [...mine, ...await fontFiles(L)] });
 }
 const LATER = {}, uses = x => [x.src, x.snd, x.sheet && x.sheet.src, ...(x.img || []), ...(x.L || []).map(l => l.src)].filter(n => typeof n === 'string');
@@ -778,7 +828,7 @@ async function own(file) {
     if (R.id) { const no = alien(my), tag = my.ear + my.w, q = sample(); if (no && ![sure, q.ok].includes(tag)) { sure = tag; throw new Error(`похоже, это другой ролик: ${no}. Нужен тот же, что был в чате. Если это точно он, выберите его ещё раз`); }
       if (SV) { SV.video = no ? { ...q, name: my.name, len: my.len, ok: tag } : { ...my, ok: q.ok }; remember(); } }
     shut(); if (R.id) { R.dur = dur; if (R.keep[R.keep.length - 1][1] > dur + .1) { odd(`куски в keep выходят за конец видео, в нём ${f1(dur)} с`, 1); R.keep = R.keep.map(([a, b]) => [a, Math.min(b, dur)]).filter(([a, b]) => b - a > .06); } }
-    V = { el, url, file, my, dur, w: el[0].videoWidth, h: el[0].videoHeight, pcm, cut: null, i: 0, nx: -1, long: !R.id && dur > 180 }; hold(cv.width, cv.height);
+    V = { el, url, file, my, dur, w: el[0].videoWidth, h: el[0].videoHeight, pcm, E: pcm && weigh(tracks(pcm), pcm.sampleRate), cut: null, i: 0, nx: -1, long: !R.id && dur > 180 }; hold(cv.width, cv.height);
   } catch (e) { el.forEach(v => v.remove()); URL.revokeObjectURL(url); throw e; }
   el.forEach(v => v.addEventListener('seeked', () => { if (playing) return; if (V && V.want && v === V.el[1]) { fit(V.lc, v, V.w, V.h, 0, 0, V.last.width, V.last.height); V.lj = V.want; V.want = 0; } paint(); v.requestVideoFrameCallback && v.requestVideoFrameCallback(() => playing || paint()); }));
   if (R.id) { cutlist(); view(); return seek(t); }
@@ -830,7 +880,7 @@ async function fast(on, me, OW = W) {
   if (V) { const tr = await new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); if (R.items.some(i => i.k === 'join' && i.B > i.A)) { still = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover' }); last = document.createElement('canvas'); last.width = OW; last.height = OH; }
     frames = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (const k of K) for (let i = 0; i < k.n; i++) yield k.a + i / FPS + .001; })()); }
   glue(); const mixer = new OfflineAudioContext(2, Math.ceil(len * 48000), 48000); sounds(mixer, mixer.destination, 0, 0);
-  const mix = await mixer.startRendering(); made = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const mix = await mixer.startRendering(); level(tracks(mix)); made = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
   const vs = new M.CanvasSource(c0, { codec: 'avc', bitrate: RATE, keyFrameInterval: 2 }), as = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
   made.addVideoTrack(vs, { frameRate: FPS }); made.addAudioTrack(as); await made.start(); let bg = null;
   for (let i = 0; i < N; i++) {
@@ -876,7 +926,7 @@ async function build(OW) {
   $('sv').classList.remove('ok'); $('sh').textContent = 'Собираю на этом устройстве'; $('sb').parentNode.hidden = false; $('sp').hidden = $('sg').hidden = $('rp').hidden = true; $('sp').removeAttribute('src'); $('sx').textContent = 'Отменить'; ui(0); $('sv').showModal(); /* окно сразу, обложку потом: за это время нельзя успеть нажать «Сохранить» второй раз */
   const c1 = document.createElement('canvas'); c1.width = 432; c1.height = 768; const p1 = c1.getContext('2d'); p1.setTransform(.4, 0, 0, .4, 0, 0); { const b = V ? grab() : null, got = await cook(t, b, 432, mate).catch(() => ({})); frame(p1, t, b, got); free1(got); } $('sp').poster = c1.toDataURL('image/jpeg', .8);
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
-  await Promise.race([heard, new Promise(y => setTimeout(y, 4000))]);
+  await Promise.race([Promise.all([heard, HOST.more(R.items.map(i => i.ref)).catch(() => 0)]), new Promise(y => setTimeout(y, 4000))]);
   CUT = [0, 0]; const s = performance.now(), cuts = R.id ? `${R.name}, склеек ${K.length - 1}` : ''; let why = '';
   try {
     let r; try { r = await fast(ui, me, OW); } catch (e) { if (me.off) throw e; why = e.message || String(e); if (OW > W) { why = '2К не вышло: ' + why; OW = W; mark = -1; $('sh').textContent = '2К не вышло, собираю 1080'; try { r = await fast(ui, me); } catch (x) { if (me.off) throw x; why += '; ' + (x.message || x); } } if (!r) { $('sh').textContent = 'Собираю запасным способом'; r = await slow(ui, me); } }

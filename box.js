@@ -9,6 +9,9 @@ const INSIDE = port => {
   const named = (im, w, h) => { im._k = im.width / w; Object.defineProperty(im, 'width', { value: w, configurable: true }); Object.defineProperty(im, 'height', { value: h, configurable: true }); return im; };
   P.drawImage = function (im, ...a) { if (im && im._k) { if (a.length === 2) a.push(im.width, im.height); else if (a.length === 8) for (let i = 0; i < 4; i++) a[i] *= im._k; } return native.drawImage.call(this, im, ...a); };
   P.createPattern = function (im, r) { const p = native.createPattern.call(this, im, r); if (im && im._k) p.setTransform(new DOMMatrix([1 / im._k, 0, 0, 1 / im._k, 0, 0])); return p; };
+  /* запоминаем, какие толщины шрифтов просит код: страница догрузит те, которых нет. Иначе браузер жирнит буквы сам, и они слипаются */
+  const fd = prop(P, 'font'), told = new Set(); let asks = [], who = '';
+  if (fd && fd.set) Object.defineProperty(P, 'font', { configurable: true, get() { return fd.get.call(this); }, set(v) { fd.set.call(this, v); const m = fd.get.call(this).match(/^(.*?)[\d.]+px\S*\s+(?:"([^"]+)"|([^,]+))/); if (!m) return; const s = `${m[2] || m[3]}:${/bold/.test(m[1]) ? 700 : (m[1].match(/\d+/) || [400])[0]}${/italic|oblique/.test(m[1]) ? 'i' : ''}`; if (!told.has(who + s)) { told.add(who + s); asks.push(s); } } });
   /* и холст для кода всегда в тех же единицах, на каком бы размере мы ни собирали */
   let cv = null, c = null, k = 1, LW = 1, LH = 1, tb = null; /* tb – сюда записываем, где на холсте легли слова */
   function canvas(w, h, lw, lh) {
@@ -42,9 +45,9 @@ const INSIDE = port => {
         const bad = {}; for (const f of m.fonts || []) try { const x = new FontFace(f.name, f.buf, f.opt); await x.load(); FS.add(x); } catch (e) {}
         for (const [n, b] of Object.entries(m.imgs || {})) IM[n] = b; for (const [r, s] of Object.entries(m.kit || {})) try { F[r] = compile(s); } catch (e) { bad[r] = e.message; } return port.postMessage({ n: m.n, bad });
       }
-      const q = m.q, tr = []; canvas(m.px, m.py, q.w, q.h); seed = [...m.ref].reduce((s, x) => Math.imul(s, 31) + x.charCodeAt(0) | 0, 7); turn = 0; now = q.t; q.rnd = rnd; q.blur = blur; q.img = (q.img || []).map(n => IM[n]).filter(Boolean);
+      const q = m.q, tr = []; who = m.ref + '|'; canvas(m.px, m.py, q.w, q.h); seed = [...m.ref].reduce((s, x) => Math.imul(s, 31) + x.charCodeAt(0) | 0, 7); turn = 0; now = q.t; q.rnd = rnd; q.blur = blur; q.img = (q.img || []).map(n => IM[n]).filter(Boolean);
       for (const n of ['prev', 'next', 'now', 'man']) if (m[n]) { q[n] = n === 'man' ? named(m[n], q.w, q.h) : named(m[n], W, H); tr.push(m[n]); }
-      tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4 }, [bmp]);
+      tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4, asks }, [bmp]); asks = [];
     } catch (e) { port.postMessage({ n: m.n, err: String(e && e.message || e).slice(0, 200) }); }
   };
   port.postMessage({ ready: 1 });
@@ -73,14 +76,15 @@ async function open() {
   const r = await ask({ do: 'load', kit, imgs, fonts: stock.fonts }, Object.values(imgs), 15000); Object.assign(bad, r.bad);
 }
 self.Box = {
-  bad, slow: {}, inside: INSIDE, not: NOT, /* начинка и список запретов нужны и программе, которая собирает ролик в чате */
+  bad, slow: {}, asks: new Map(), inside: INSIDE, not: NOT, /* asks – какие толщины шрифтов попросил каждый приём. Начинка и список запретов нужны и программе, которая собирает ролик в чате */
   /* kit: { номер: код }, imgs: { имя: холст }, fonts: [{ name, buf, opt }] */
   async load(s) { for (const r in bad) delete bad[r]; stock = s; for (const [r, x] of Object.entries(s.kit)) { const m = String(x).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').match(NOT); if (m) bad[r] = `в коде нельзя «${m[0].replace(/\s*=$/, '')}»`; } up = open(); try { await up; } catch (e) { for (const r in s.kit) bad[r] = bad[r] || e.message; shut(); } return bad; },
+  async fonts(L) { if (!stock) return; stock.fonts = [...stock.fonts || [], ...L]; if (port) await ask({ do: 'load', fonts: L }, [], 8000).catch(() => {}); },
   async images(L) { if (!stock) return; Object.assign(stock.imgs, L); if (!port) return; const imgs = {}; for (const [n, c] of Object.entries(L)) imgs[n] = await createImageBitmap(c); await ask({ do: 'load', imgs }, Object.values(imgs), 8000).catch(() => {}); },
   /* px × py – настоящая величина картинки, q.w × q.h – единицы, в которых рисует код */
   async draw(ref, q, px, py, pics = {}, words = null) {
     if (bad[ref] || !stock || !(ref in stock.kit)) return null; try { await up; } catch (e) { return null; } if (bad[ref]) return null; const t = performance.now();
-    try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) words.tb = r.tb; return r.bmp; }
+    try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) words.tb = r.tb; if (r.asks && r.asks.length) this.asks.set(ref, [...this.asks.get(ref) || [], ...r.asks]); return r.bmp; }
     catch (e) { if (e.message === 'коробка закрыта') return null; bad[ref] = e.message; if (e.message === 'завис') { up = open(); up.catch(() => shut()); } if (self.Box.fail) self.Box.fail(ref); return null; }
   },
   close() { stock = null; shut(); }
