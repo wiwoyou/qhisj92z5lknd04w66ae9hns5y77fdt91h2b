@@ -818,17 +818,19 @@ async function tryOut() {
 const check = ref => SEEN.has(ref) || exam({ [ref]: R.kit[ref] }).then(() => WARN[ref] && view());
 function begin() { hist = []; fut = []; sel = zone = joint = null; cutlist(); orig = snap(); t = 0; changed(); seek(0); }
 function shut() { if (!V) return; V.el.forEach(e => { e.removeAttribute('src'); e.load(); e.remove(); }); URL.revokeObjectURL(V.url); V = null; }
+/* сколько кадров в секунду снято */
+const beat = async inp => { try { return (await (await inp.getPrimaryVideoTrack()).computePacketStats(300)).averagePacketRate || 0; } catch (e) { return 0; } };
 async function own(file) {
   const url = URL.createObjectURL(file), el = [];
   for (let i = 0; i < 2; i++) { const v = document.createElement('video'); v.playsInline = true; v.muted = true; v.preload = 'auto'; v.style.cssText = `position:fixed;left:${i * 3}px;top:0;width:2px;height:2px;opacity:.01;pointer-events:none`; v.src = url; document.body.append(v); el.push(v); v.play().catch(() => {}); }
   try {
     await Promise.all(el.map(v => new Promise((y, n) => { v.onloadeddata = y; v.onerror = () => n(new Error('формат не поддерживается')); setTimeout(() => v.videoWidth ? y() : n(new Error('слишком долго')), 15000); }))); el.forEach(v => v.pause());
     const dur = el[0].duration; if (R.id && dur < R.keep[0][1] - .5) throw new Error(`ролик собран из более длинного видео, а в этом всего ${f1(dur)} с. Нужен тот же, что был в чате`);
-    const M = await lib(), pcm = await voice(M, new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS })), v0 = el[0], my = { name: file.name, len: dur, w: v0.videoWidth, h: v0.videoHeight, ear: pcm ? ear(pcm) : '' };
+    const M = await lib(), inp = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }), pcm = await voice(M, inp), fps = await beat(inp), v0 = el[0], my = { name: file.name, len: dur, w: v0.videoWidth, h: v0.videoHeight, ear: pcm ? ear(pcm) : '' };
     if (R.id) { const no = alien(my), tag = my.ear + my.w, q = sample(); if (no && ![sure, q.ok].includes(tag)) { sure = tag; throw new Error(`похоже, это другой ролик: ${no}. Нужен тот же, что был в чате. Если это точно он, выберите его ещё раз`); }
       if (SV) { SV.video = no ? { ...q, name: my.name, len: my.len, ok: tag } : { ...my, ok: q.ok }; remember(); } }
     shut(); if (R.id) { R.dur = dur; if (R.keep[R.keep.length - 1][1] > dur + .1) { odd(`куски в keep выходят за конец видео, в нём ${f1(dur)} с`, 1); R.keep = R.keep.map(([a, b]) => [a, Math.min(b, dur)]).filter(([a, b]) => b - a > .06); } }
-    V = { el, url, file, my, dur, w: el[0].videoWidth, h: el[0].videoHeight, pcm, E: pcm && weigh(tracks(pcm), pcm.sampleRate), cut: null, i: 0, nx: -1, long: !R.id && dur > 180 }; hold(cv.width, cv.height);
+    V = { el, url, file, my, dur, fps, w: el[0].videoWidth, h: el[0].videoHeight, pcm, E: pcm && weigh(tracks(pcm), pcm.sampleRate), cut: null, i: 0, nx: -1, long: !R.id && dur > 180 }; hold(cv.width, cv.height);
   } catch (e) { el.forEach(v => v.remove()); URL.revokeObjectURL(url); throw e; }
   el.forEach(v => v.addEventListener('seeked', () => { if (playing) return; if (V && V.want && v === V.el[1]) { fit(V.lc, v, V.w, V.h, 0, 0, V.last.width, V.last.height); V.lj = V.want; V.want = 0; } paint(); v.requestVideoFrameCallback && v.requestVideoFrameCallback(() => playing || paint()); }));
   if (R.id) { cutlist(); view(); return seek(t); }
@@ -859,7 +861,7 @@ $('tx').addEventListener('close', () => {
 });
 
 /* ---------- сборка на телефоне ---------- */
-let job = { off: true }, blob = null, ext = 'mp4';
+let job = { off: true }, blob = null, ext = 'mp4', titled = 'rolik';
 const script = src => new Promise((y, n) => { const s = document.createElement('script'); s.src = src; s.onload = y; s.onerror = () => n(new Error('не загрузилась библиотека')); document.head.append(s); });
 async function lib() { if (self.Mediabunny) return self.Mediabunny; let bad; for (const u of CDN) try { return self.Mediabunny = await import(u + 'mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs'); } catch (e) { bad = e; } throw new Error('не загрузилась библиотека сборки' + (bad && bad.name ? ' (' + bad.name + ')' : '')); }
 async function aac() { for (const u of CDN) try { return await script(u + '@mediabunny/aac-encoder@1.66.5/dist/bundles/mediabunny-aac-encoder.min.js'); } catch (e) {} throw new Error('не загрузилась библиотека звука'); }
@@ -870,29 +872,42 @@ async function voice(M, input) {
   if (cn.isValid) { await cn.execute(); return new OfflineAudioContext(2, 1, 48000).decodeAudioData(o.target.buffer); }
   if (!cn.utilizedTracks.length && !(await input.getPrimaryAudioTrack())) return null; throw new Error('браузер не разбирает звук этого видео');
 }
-async function fast(on, me, OW = W) {
+/* чем сжимать видео. H.264 и HEVC берёт Instagram; остальные – чтобы ролик собрался ровно и в браузере без них: запись на ходу теряет кадры */
+const CODECS = { avc: 'H.264', hevc: 'HEVC', vp9: 'VP9', av1: 'AV1', vp8: 'VP8' };
+/* файл пришёл кусками, поздние ложатся поверх ранних, пустое место – нули */
+function layers(bits) {
+  let P = [], at = 0; for (const [a, b] of bits) { const z = a + b.size, Q = [[a, b]]; for (const [p, x] of P) { const e = p + x.size; if (e <= a || p >= z) { Q.push([p, x]); continue; } if (p < a) Q.push([p, x.slice(0, a - p)]); if (e > z) Q.push([z, x.slice(z - p)]); } P = Q; }
+  return P.sort((a, b) => a[0] - b[0]).flatMap(([p, x]) => { const hole = p - at; at = p + x.size; return hole > 0 ? [new Uint8Array(hole), x] : [x]; });
+}
+/* OW – ширина ролика, X – во сколько раз чаще 30 кадров в секунду */
+async function fast(on, me, OW = W, X = 1) {
   if (!self.VideoEncoder) throw new Error('нет быстрой сборки в этом браузере');
-  const OH = OW * H / W, M = await lib(), RATE = OW > W ? 2.2e7 : 1e7; if (!await M.canEncodeVideo('avc', { width: OW, height: OH, bitrate: RATE })) throw new Error(OW > W ? 'браузер не кодирует 2К' : 'браузер не кодирует H.264');
-  let own = 'звук кодирует браузер'; if (!await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 })) { await aac(); self.MediabunnyAacEncoder.registerAacEncoder(); own = 'звук кодирует библиотека'; }
-  await crew(); const N = Math.round(len * FPS), c0 = document.createElement('canvas'); c0.width = OW; c0.height = OH; const c = c0.getContext('2d', { alpha: false }); c.setTransform(OW / W, 0, 0, OW / W, 0, 0);
+  const OH = OW * H / W, M = await lib(), F = FPS * X, more = OW > W || X > 1, RATE = (OW > W ? 2.2e7 : 1e7) * (X > 1 ? 1.5 : 1), grade = k => X > 1 && k === 'avc' ? { fullCodecString: OW > W ? 'avc1.640033' : 'avc1.64002a' } : {};
+  let by = ''; for (const k in CODECS) if ((!more || /avc|hevc/.test(k)) && await M.canEncodeVideo(k, { width: OW, height: OH, bitrate: RATE, ...(X > 1 ? { frameRate: F } : {}), ...grade(k) })) { by = k; break; } if (!by) throw new Error(more ? 'браузер не сжимает такое видео' : 'браузер не сжимает видео');
+  const loudly = { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 }; let own = 'звук кодирует браузер', snd = 'aac';
+  if (!await M.canEncodeAudio('aac', loudly)) { if (!/avc|hevc/.test(by) && await M.canEncodeAudio('opus', loudly)) snd = 'opus'; else { await aac(); self.MediabunnyAacEncoder.registerAacEncoder(); own = 'звук кодирует библиотека'; } }
+  await crew(); const N = Math.round(len * FPS) * X, c0 = document.createElement('canvas'); c0.width = OW; c0.height = OH; const c = c0.getContext('2d', { alpha: false }); c.setTransform(OW / W, 0, 0, OW / W, 0, 0);
   let frames = null, made = null, still = null, nx = null, nj = 0, last = null, lj = 0;
   try {
   if (V) { const tr = await new M.Input({ source: new M.BlobSource(V.file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack(); if (!tr || !await tr.canDecode()) throw new Error('браузер не разбирает это видео'); if (R.items.some(i => i.k === 'join' && i.B > i.A)) { still = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover' }); last = document.createElement('canvas'); last.width = OW; last.height = OH; }
-    frames = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (const k of K) for (let i = 0; i < k.n; i++) yield k.a + i / FPS + .001; })()); }
+    frames = new M.CanvasSink(tr, { width: OW, height: OH, fit: 'cover', poolSize: 3 }).canvasesAtTimestamps((function* () { for (const k of K) for (let i = 0; i < k.n * X; i++) yield k.a + i / F + .001; })()); }
   glue(); const mixer = new OfflineAudioContext(2, Math.ceil(len * 48000), 48000); sounds(mixer, mixer.destination, 0, 0);
-  const mix = await mixer.startRendering(); level(tracks(mix)); made = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-  const vs = new M.CanvasSource(c0, { codec: 'avc', bitrate: RATE, keyFrameInterval: 2 }), as = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
-  made.addVideoTrack(vs, { frameRate: FPS }); made.addAudioTrack(as); await made.start(); let bg = null;
+  const mix = await mixer.startRendering(); level(tracks(mix));
+  /* длинный или крупный ролик отдаём браузеру кусками по 8 МБ: если копить его в памяти, в конце нужно в четыре раза больше, чем весит файл, и телефон закрывает страницу */
+  const big = RATE * len / 8 > 1.2e8, bits = [];
+  made = new M.Output(big ? { format: new M.Mp4OutputFormat({ fastStart: 'reserve' }), target: new M.StreamTarget(new WritableStream({ write: x => { bits.push([x.position, new Blob([x.data])]); } }), { chunked: true, chunkSize: 2 ** 23 }) } : { format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const vs = new M.CanvasSource(c0, { codec: by, bitrate: RATE, keyFrameInterval: 2, ...grade(by) }), as = new M.AudioBufferSource({ codec: snd, bitrate: 192e3 });
+  made.addVideoTrack(vs, { frameRate: F, ...(big ? { maximumPacketCount: N + 9 } : {}) }); made.addAudioTrack(as, big ? { maximumPacketCount: Math.ceil(len * 51) + 99 } : {}); await made.start(); let bg = null;
   for (let i = 0; i < N; i++) {
     if (me.off) throw new Error('отменено');
     if (frames) { const w = (await frames.next()).value; if (w) bg = w.canvas; }
-    const at = i / FPS, j = seg(at), tr = still && joinAt(at); if (tr && at < K[tr.j].at - 1e-6 && nj !== tr.j) { const w = await still.getCanvas(K[tr.j].a + .001); nx = w && w.canvas; nj = tr.j; }
-    const got = await cook(at, bg, OW, (n, after) => after ? lj === n ? last : null : nj === n ? nx : null); frame(c, at, bg, got); free1(got); await vs.add(at, 1 / FPS);
-    if (still && bg && i + 1 === Math.round(K[j].at * FPS) + K[j].n && joined(j + 1)) { last.getContext('2d').drawImage(bg, 0, 0); lj = j + 1; }
-    if (i % FPS === 0) { const a = i / FPS * 48000, n = Math.min(48000, mix.length - a); if (n > 0) { const p = new AudioBuffer({ length: n, sampleRate: 48000, numberOfChannels: 2 }); for (let k = 0; k < 2; k++) p.copyToChannel(mix.getChannelData(k).subarray(a, a + n), k); await as.add(p); } }
+    const at = i / F, j = seg(at), tr = still && joinAt(at); if (tr && at < K[tr.j].at - 1e-6 && nj !== tr.j) { const w = await still.getCanvas(K[tr.j].a + .001); nx = w && w.canvas; nj = tr.j; }
+    const got = await cook(at, bg, OW, (n, after) => after ? lj === n ? last : null : nj === n ? nx : null); frame(c, at, bg, got); free1(got); await vs.add(at, 1 / F);
+    if (still && bg && i + 1 === (Math.round(K[j].at * FPS) + K[j].n) * X && joined(j + 1)) { last.getContext('2d').drawImage(bg, 0, 0); lj = j + 1; }
+    if (i % F === 0) { const a = i / F * 48000, n = Math.min(48000, mix.length - a); if (n > 0) { const p = new AudioBuffer({ length: n, sampleRate: 48000, numberOfChannels: 2 }); for (let k = 0; k < 2; k++) p.copyToChannel(mix.getChannelData(k).subarray(a, a + n), k); await as.add(p); } }
     if (i % 6 === 0) { on(i / N); await new Promise(y => setTimeout(y)); }
   }
-  await made.finalize(); ext = 'mp4'; return [new Blob([made.target.buffer], { type: 'video/mp4' }), 'быстрый способ, ' + own];
+  await made.finalize(); ext = 'mp4'; return [new Blob(big ? layers(bits) : [made.target.buffer], { type: 'video/mp4' }), 'быстрый способ, ' + own, 0, by];
   } catch (e) { try { frames && await frames.return(); } catch (x) {} try { made && await made.cancel(); } catch (x) {} throw e; }
 }
 async function slow(on, me) {
@@ -901,10 +916,13 @@ async function slow(on, me) {
   const type = ['video/mp4;codecs=avc1.64002a,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(x => MediaRecorder.isTypeSupported(x)); if (!type) throw new Error('нет подходящего формата');
   const was = t, shot = () => V ? grab() : null; t = 0; if (V) { hold(W, H); await new Promise(y => { V.el[0].addEventListener('seeked', y, { once: true }); setTimeout(y, 1500); V.el[0].currentTime = src(0) + .001; }); }
   const r = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 1e7, audioBitsPerSecond: 192e3 }), parts = [], end = new Promise((y, n) => { r.onstop = y; r.onerror = e => n(e.error || new Error('запись прервалась')); }); r.ondataavailable = e => parts.push(e.data);
+  const seen = new Set(), gone = () => V ? V.el.reduce((s, e) => s + (e.getVideoPlaybackQuality ? e.getVideoPlaybackQuality().droppedVideoFrames : 0), 0) : 0, was0 = gone();
   await crew(); { const b = shot(), got = await cook(0, b, W, mate); frame(c, 0, b, got); free1(got); } r.start(1000); go(dest); const next = f => { let once = 0; const go = () => once++ || f(); requestAnimationFrame(go); setTimeout(go, 45); };
-  await new Promise(y => { const f = async () => { t = clock(); if (me.off || t >= len - .02) return y(); if (V) follow(); const at = t, b = shot(), got = await cook(at, b, W, mate); frame(c, at, b, got); free1(got); on(t / len); next(f); }; next(f); });
-  halt(); r.stop(); await end; t = was; if (V) { hold(cv.width, cv.height); seek(t); } if (me.off) throw new Error('отменено');
-  ext = /mp4/.test(type) ? 'mp4' : 'webm'; return [new Blob(parts, { type: type.split(';')[0] }), 'запасной способ, запись в реальном времени'];
+  await new Promise(y => { const f = async () => { t = clock(); if (me.off || t >= len - .02) return y(); if (V) follow(); const at = t, b = shot(), got = await cook(at, b, W, mate); frame(c, at, b, got); free1(got); seen.add(Math.floor(at * FPS)); on(t / len); next(f); }; next(f); });
+  const miss = gone() - was0; halt(); r.stop(); await end; t = was; if (V) { hold(cv.width, cv.height); seek(t); } if (me.off) throw new Error('отменено');
+  ext = /mp4/.test(type) ? 'mp4' : 'webm'; const file = new Blob(parts, { type: type.split(';')[0] }), N = Math.round(len * FPS);
+  let n = N; try { const M = await lib(); n = (await (await new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }).getPrimaryVideoTrack()).computePacketStats()).packetCount; } catch (e) {} /* сколько кадров на самом деле попало в файл */
+  return [file, 'запасной способ, запись в реальном времени', Math.max(N - seen.size, miss, N - n)];
 }
 /* ---------- итог на экране: его хватает одного снимка ---------- */
 const mb = v => (v >= 1e8 ? Math.round(v / 1e6) : f1(v / 1e6)) + ' МБ', part = (w, h, sec, bytes) => `${w}\u00a0×\u00a0${h}, ${f1(sec)}\u00a0с, ${mb(bytes).replace(' ', '\u00a0')}`;
@@ -916,34 +934,48 @@ function report(head, note, rows, ok) {
 }
 /* если браузер закрыл страницу посреди сборки, при следующем открытии скажем об этом */
 const memo = o => { try { o ? localStorage.setItem('build', JSON.stringify(o)) : localStorage.removeItem('build'); } catch (e) {} };
-/* 2К предлагаем, только когда исходник крупнее: из 1080 лишней чёткости не взять */
-$('save').onclick = () => { if (R.id && !V) { $('oe').textContent = 'Сначала выберите видео'; return $('op').showModal(); } if (V && V.w >= 1400 && V.h >= 2500) { $('zi').textContent = `Исходник ${V.w} × ${V.h}`; return $('sz').showModal(); } build(W); };
-$('z2').onclick = () => { $('sz').close(); build(1440); }; $('z1').onclick = () => { $('sz').close(); build(W); }; $('zx').onclick = () => $('sz').close();
-async function build(OW) {
+const kind = (w, x) => (w > W ? '2К' : '1080') + (x > 1 ? ', 60 кадров' : '');
+/* 2К предлагаем, когда исходник крупнее 1080, 60 кадров – когда он снят чаще 30: из ничего чёткость и плавность не взять */
+$('save').onclick = () => {
+  if (R.id && !V) { $('oe').textContent = 'Сначала выберите видео'; return $('op').showModal(); } const big = V && V.w >= 1400 && V.h >= 2500, quick = V && V.fps > 45; if (!big && !quick) return build();
+  $('zi').textContent = `Ваше видео: ${V.w} × ${V.h}${quick ? `, ${Math.round(V.fps)} кадров в секунду` : ''}`; $('z2').hidden = !big; $('zl').hidden = !quick; try { $('zf').checked = localStorage.getItem('fps') === '60'; } catch (e) {} $('sz').showModal();
+};
+const pick2 = OW => { const X = !$('zl').hidden && $('zf').checked ? 2 : 1; if (!$('zl').hidden) try { localStorage.setItem('fps', X * FPS); } catch (e) {} $('sz').close(); build(OW, X); };
+$('z2').onclick = () => pick2(1440); $('z1').onclick = () => pick2(W); $('zx').onclick = () => $('sz').close();
+async function build(OW = W, X = 1) {
   if (playing) stop(); ac(); if (V) V.el.forEach(e => e.play().then(() => e.pause()).catch(() => {}));
   if ($('sv').open) return; const me = job = { off: false }; blob = null; sel = zone = joint = null; changed();
-  const src = from(); let mark = -1; const ui = p => { const n = Math.round(p * 100); $('sb').style.width = n + '%'; $('ss').textContent = `${n} %. Не закрывайте страницу`; if (n - mark >= 5) { mark = n; memo({ src, p: n }); } };
-  $('sv').classList.remove('ok'); $('sh').textContent = 'Собираю на этом устройстве'; $('sb').parentNode.hidden = false; $('sp').hidden = $('sg').hidden = $('rp').hidden = true; $('sp').removeAttribute('src'); $('sx').textContent = 'Отменить'; ui(0); $('sv').showModal(); /* окно сразу, обложку потом: за это время нельзя успеть нажать «Сохранить» второй раз */
+  const src = from(); let mark = -1; const ui = p => { const n = Math.round(p * 100); $('sb').style.width = n + '%'; $('ss').textContent = `${n} %. Не закрывайте страницу`; if (n - mark >= 5) { mark = n; memo({ src, p: n, how: kind(OW, X) }); } };
+  $('sv').classList.remove('ok'); $('sh').textContent = 'Собираю на этом устройстве'; $('sb').parentNode.hidden = false; $('sp').hidden = $('sg').hidden = $('rp').hidden = true; if ($('sp').src) URL.revokeObjectURL($('sp').src); $('sp').removeAttribute('src'); $('sx').textContent = 'Отменить'; ui(0); $('sv').showModal(); /* окно сразу, обложку потом: за это время нельзя успеть нажать «Сохранить» второй раз */
   const c1 = document.createElement('canvas'); c1.width = 432; c1.height = 768; const p1 = c1.getContext('2d'); p1.setTransform(.4, 0, 0, .4, 0, 0); { const b = V ? grab() : null, got = await cook(t, b, 432, mate).catch(() => ({})); frame(p1, t, b, got); free1(got); } $('sp').poster = c1.toDataURL('image/jpeg', .8);
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
   await Promise.race([Promise.all([heard, HOST.more(R.items.map(i => i.ref)).catch(() => 0)]), new Promise(y => setTimeout(y, 4000))]);
   CUT = [0, 0]; const s = performance.now(), cuts = R.id ? `${R.name}, склеек ${K.length - 1}` : ''; let why = '';
   try {
-    let r; try { r = await fast(ui, me, OW); } catch (e) { if (me.off) throw e; why = e.message || String(e); if (OW > W) { why = '2К не вышло: ' + why; OW = W; mark = -1; $('sh').textContent = '2К не вышло, собираю 1080'; try { r = await fast(ui, me); } catch (x) { if (me.off) throw x; why += '; ' + (x.message || x); } } if (!r) { $('sh').textContent = 'Собираю запасным способом'; r = await slow(ui, me); } }
-    blob = r[0]; const sec = (performance.now() - s) / 1000;
-    report('Ролик готов', IOS ? 'Нажмите кнопку и выберите «Сохранить видео»' : 'Осталось сохранить', [['Готовый', part(OW, OW * H / W, len, blob.size)], ['Исходник', src], ['Шаблон', cuts], ['Собрал за', `${f1(sec)}\u00a0с, ${r[1]}`], ['Человек вырезан', CUT[0] ? `${many(CUT[0], 'кадр', 'кадра', 'кадров')}, по ${Math.round(CUT[1] / CUT[0])}\u00a0мс` : MAN < 0 ? 'нет, модель не загрузилась' : ''], ['Причина', why], ['Устройство', who()]], true);
+    let r; const all = [[OW, X], [OW, 1], [W, 1]].filter(([w, x], i, L) => i === L.findIndex(q => q[0] === w && q[1] === x));
+    for (let i = 0; i < all.length && !r; i++) { if (i) { mark = -1; $('sh').textContent = `${kind(...all[i - 1])}: не вышло. Собираю ${kind(...all[i])}`; } try { [OW, X] = all[i]; r = await fast(ui, me, OW, X); } catch (e) { if (me.off) throw e; why += (why ? '; ' : '') + (all.length > 1 ? kind(...all[i]) + ': ' : '') + (e.message || e); } }
+    if (!r) { $('sh').textContent = 'Собираю запасным способом'; r = await slow(ui, me); }
+    blob = r[0]; titled = named(); const sec = (performance.now() - s) / 1000;
+    const all1 = Math.round(len * FPS), jerky = r[2] > all1 * .02, odd1 = r[3] && !/avc|hevc/.test(r[3]);
+    report('Ролик готов', jerky ? `Браузер не успевал, пропало ${r[2]} из ${all1} кадров: движение может дёргаться. ${IOS ? 'Ровно соберёт айфон с iOS 16.4 или новее' : 'Ровно соберёт Chrome или Edge'}` : odd1 ? `Этот браузер умеет только формат ${CODECS[r[3]]}, Instagram может его не взять. Обычный MP4 соберут Safari, Chrome и Edge` : IOS ? 'Нажмите кнопку и выберите «Сохранить видео»' : 'Осталось сохранить', [['Готовый', part(OW, OW * H / W, len, blob.size) + (X > 1 ? ', 60\u00a0кадров в\u00a0секунду' : '')], ['Исходник', src], ['Шаблон', cuts], ['Собрал за', `${f1(sec)}\u00a0с, ${r[1]}`], ['Человек вырезан', CUT[0] ? `${many(CUT[0], 'кадр', 'кадра', 'кадров')}, по ${Math.round(CUT[1] / CUT[0])}\u00a0мс` : MAN < 0 ? 'нет, модель не загрузилась' : ''], ['Причина', why], ['Устройство', who()]], true);
     $('sp').src = URL.createObjectURL(blob); $('sp').hidden = $('sg').hidden = false; $('sx').textContent = 'Вернуться к правке';
   } catch (e) { if (!me.off) { report('Ролик не собрался', 'Сделайте снимок этого экрана. Правки можно скопировать строкой внизу страницы', [['Ошибка', e.message || String(e)], ['До неё', why], ['Исходник', src], ['Шаблон', cuts], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; } }
   memo(null); try { wake && wake.release(); } catch (e) {}
 }
 
+/* у каждой сборки своё имя. Одинаковые браузер сохраняет как «rolik (1)», рядом лежит старый «rolik», и открывают его.
+   На айфоне имя латиницей: в «Фото» его не видно, а меню «Поделиться» так надёжнее */
+function named() {
+  const d = new Date(), two = n => String(n).padStart(2, '0'), day = `${two(d.getDate())}.${two(d.getMonth() + 1)}`, time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join('-'), n = String(R.id && R.name || '').replace(/[^\p{L}\p{N} ,!()+-]+/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 40).trim();
+  return IOS ? `rolik-${day.replace('.', '-')}-${time}` : `${n || 'Ролик'} ${day} ${time}`;
+}
 /* ---------- сохранение: на айфоне меню «Поделиться», на остальных обычное скачивание ---------- */
-function down(f) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); }
+function down(f) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 $('sg').onclick = async () => {
-  const f = new File([blob], 'rolik.' + ext, { type: blob.type }), say = x => $('ss').textContent = x; let menu = false; try { menu = IOS && navigator.canShare({ files: [f] }); } catch (e) {}
+  const f = new File([blob], titled + '.' + ext, { type: blob.type }), say = x => $('ss').textContent = x; let menu = false; try { menu = IOS && navigator.canShare({ files: [f] }); } catch (e) {}
   if (menu) try { await navigator.share({ files: [f] }); return say('Готово. Если выбрали «Сохранить видео», ролик уже в «Фото»'); }
     catch (e) { if (e.name === 'AbortError') return say('Меню закрыто. Если ролика нет в «Фото», нажмите ещё раз'); down(f); return say(`Меню не открылось (${e.name}). Скачиваю файлом: он будет в «Файлах», папка «Загрузки»`); }
-  down(f); say(IOS ? 'Скачиваю файлом: он будет в «Файлах», папка «Загрузки». Не вышло – откройте страницу в Safari' : 'Файл rolik.' + ext + ' в загрузках');
+  down(f); say(IOS ? 'Скачиваю файлом: он будет в «Файлах», папка «Загрузки». Не вышло – откройте страницу в Safari' : `Скачиваю в «Загрузки», имя файла: ${f.name}`);
 };
 $('sx').onclick = () => { job.off = true; $('sv').close(); }; $('sv').addEventListener('close', () => { if ($('sv').open) return; job.off = true; $('sp').pause(); }); /* событие приходит с опозданием, окно уже может быть открыто под новую сборку */
 
@@ -980,7 +1012,7 @@ const DEMO = new Set(['bg', 'water', 'window', 'plant', 'cup']), started = (asyn
   try { await Promise.race([document.fonts.load('600 88px Onest', 'абвАБ1'), new Promise(y => setTimeout(y, 4000))]); } catch (e) {}
   paint(); $('save').disabled = false; document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => { fontsAt++; paint(); }); addEventListener('resize', () => { wide(); seek(t); });
   let old = null; try { old = JSON.parse(localStorage.getItem('build')); } catch (e) {} memo(null);
-  if (old) { report('Прошлая сборка прервалась', `Страница закрылась на ${+old.p || 0} %. Сделайте снимок этого экрана и попробуйте ещё раз`, [['Исходник', String(old.src || '')], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; $('sv').showModal(); }
+  if (old) { report('Прошлая сборка прервалась', `Страница закрылась на ${+old.p || 0} %. ${old.how && old.how !== '1080' ? 'Скорее всего, телефону не хватило памяти. Возьмите 1080 × 1920 без 60 кадров' : 'Сделайте снимок этого экрана и попробуйте ещё раз'}`, [['Исходник', String(old.src || '')], ['Собирали', String(old.how || '')], ['Устройство', who()]]); $('sx').textContent = 'Закрыть'; $('sv').showModal(); }
   /* если страница два раза подряд упала, пока вспоминала ролик, третий раз сама не вспоминает */
   let fell = 0; const lost = 'Прошлый ролик не открылся сам. Нажмите «Открыть» и выберите файл от чата, правки вернутся'; try { fell = +localStorage.getItem('opening') || 0; localStorage.setItem('opening', fell + 1); } catch (e) {}
   try { if (/^#[tf]=/.test(location.hash)) await fromLink(); else if (fell < 2) await fromMemory(); else { note = lost; view(); } } catch (e) { $('hint').textContent = location.hash ? 'Ссылка с шаблоном повреждена, откройте файл: «Открыть»' : lost; }
