@@ -38,7 +38,7 @@ const INSIDE = port => {
         for (const [n, b] of Object.entries(m.imgs || {})) IM[n] = b; for (const [r, s] of Object.entries(m.kit || {})) try { F[r] = compile(s); } catch (e) { bad[r] = e.message; } return port.postMessage({ n: m.n, bad });
       }
       const q = m.q, tr = []; canvas(m.px, m.py, q.w, q.h); seed = [...m.ref].reduce((s, x) => Math.imul(s, 31) + x.charCodeAt(0) | 0, 7); turn = 0; now = q.t; q.rnd = rnd; q.blur = blur; q.img = (q.img || []).map(n => IM[n]).filter(Boolean);
-      for (const n of ['prev', 'next', 'now']) if (m[n]) { q[n] = named(m[n], W, H); tr.push(m[n]); }
+      for (const n of ['prev', 'next', 'now', 'man']) if (m[n]) { q[n] = n === 'man' ? named(m[n], q.w, q.h) : named(m[n], W, H); tr.push(m[n]); }
       tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4 }, [bmp]);
     } catch (e) { port.postMessage({ n: m.n, err: String(e && e.message || e).slice(0, 200) }); }
   };
