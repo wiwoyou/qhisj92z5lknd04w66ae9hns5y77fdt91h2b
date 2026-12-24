@@ -127,6 +127,7 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
   <h2>Открыть ролик</h2>
   <button class="st" id="o1"><b>1. Шаблон из чата</b><span>файл, который прислал чат</span></button>
   <button class="st" id="o2"><b>2. Видео с телефона</b><span>тот же ролик, что вы отправляли в чат</span></button>
+  <label class="sw" id="cl" hidden><input type="checkbox" id="cf" checked><span><b>Ровные цвета</b>чуть приглушает светлое, кожу бережёт</span><i></i></label>
   <p id="oe" aria-live="polite"></p>
   <button class="b o" id="ox">Закрыть</button>
 </div></dialog>
@@ -152,8 +153,8 @@ textarea{font:500 19px/1.35 Onest,system-ui,sans-serif;color:inherit;background:
 </div></dialog>
 
 <script>function lost(){var h=document.getElementById('hint'),b=document.getElementById('save');if(self.LOST)return;self.LOST=1;h.textContent='Страница загрузилась не полностью. Проверьте интернет и обновите её';b.textContent='Обновить';b.disabled=false;b.onclick=function(){location.reload()}}</script>
-<script src="box.js?v=12" onerror="lost()"></script>
-<script src="man.js?v=12" onerror="lost()"></script>
-<script src="edit.js?v=12" onerror="lost()"></script>
+<script src="box.js?v=13" onerror="lost()"></script>
+<script src="man.js?v=13" onerror="lost()"></script>
+<script src="edit.js?v=13" onerror="lost()"></script>
 </body>
 </html>
