@@ -421,7 +421,8 @@ $('o2').onclick = () => pick('video/*', async f => { bad(''); mark('o2', 'Отк
 $('ox').onclick = () => $('op').close();
 function done() { if (R.id) mark('o1', `«${R.name}», ${f1(len)} с`, 1); else if (TRY) mark('o1', TRY.T.kit ? `приёмы: ${Object.values(TRY.T.kit).map(x => x.name || 'без имени').join(', ')}` : `приём «${TRY.T.name || 'без имени'}»`, 1); mark('o2', V ? `${V.file.name}, ${f1(V.dur)} с` : 'тот же ролик, что вы отправляли в чат', V); }
 /* шаблон может приехать прямо в ссылке, после решётки: на сервер эта часть адреса не уходит. Адрес не чистим, чтобы обновление страницы и «Открыть в Safari» его не теряли */
-async function fromLink() { const m = location.hash.match(/^#t=([\w-]+)$/); if (!m) return; const b = Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); await template(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()); done(); $('op').showModal(); }
+async function fromLink() { const f = location.hash.match(/^#f=([\w-]+)$/); if (f) { const r = await fetch(f[1] + '.json'); if (!r.ok) throw new Error('такого файла на странице нет'); await template(await r.text()); done(); return $('op').showModal(); }
+  const m = location.hash.match(/^#t=([\w-]+)$/); if (!m) return; const b = Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); await template(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()); done(); $('op').showModal(); }
 
 /* ---------- текст титра ---------- */
 let hot = new Set();
