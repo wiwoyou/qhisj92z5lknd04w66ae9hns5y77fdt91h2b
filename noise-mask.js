@@ -398,27 +398,51 @@
 
   // ---------------------------------------------------------------- applying
 
+  const LOUD_DB = 10; // so much louder than the pauses is not noise any more
+  const LOST_DB = 10; // so much quieter than it was is not heard any more
+  const SHORTEST_LOSS = 6; // steps, 0.1 s: shorter ones are clicks
+  const LONGEST_GAP = 6; // steps between two parts of one word
+  const REACH = 20; // steps, the quiet beginning and end of a lost word are looked for no farther
+  const FADE = 3; // steps
+  const NEAR = 0.15; // s, the times of captions are not exact
+  const RUMBLE_BINS = 4; // below 100 Hz there is no voice
+
   /**
-   * Speech the denoiser took for noise: where words are known to be and the sound got much quieter,
-   * the mask is not allowed to go below −6 dB.
+   * Speech the denoiser took for noise. Captions tell where words are. A part of a caption that is much louder than the pauses
+   * and has almost disappeared is a lost word: there the sound stays as it was recorded.
+   * @returns {{ floor: Float32Array, saved: [number, number][] }} the lowest gain for every step of the mask; the lost parts, in seconds
    */
   function protectSpeech(mask, speech, shift) {
-    const lost = 8; // dB
-    const lowest = 0.5;
-    const floor = new Float32Array(mask.steps);
+    const { steps, before, after } = mask;
+    const floor = new Float32Array(steps);
     const saved = [];
-    for (const [from, to] of speech) {
-      const first = clamp(Math.round((from * SAMPLE_RATE) / STEP + shift), 0, mask.steps);
-      const last = clamp(Math.round((to * SAMPLE_RATE) / STEP + shift), 0, mask.steps);
-      let before = 0;
-      let after = 0;
-      for (let step = first; step < last; step++) {
-        before += 10 ** (levelToDb(mask.before[step]) / 10);
-        after += 10 ** (levelToDb(mask.after[step]) / 10);
+
+    const hasWords = new Uint8Array(steps);
+    const stepAt = (seconds) => clamp(Math.round((seconds * SAMPLE_RATE) / STEP + shift), 0, steps);
+    for (const [from, to] of speech) hasWords.fill(1, stepAt(from - NEAR), stepAt(to + NEAR));
+
+    const pauses = levelToDb(before.slice().sort()[Math.floor(steps / 10)]);
+    const isBelow = (step, share) =>
+      levelToDb(before[step]) > pauses + LOUD_DB * share && (before[step] - after[step]) / 2 > LOST_DB * share;
+    let part = null;
+    for (let step = 0; step <= steps; step++) {
+      if (part && (step === steps || step - part.last > LONGEST_GAP)) {
+        if (part.count >= SHORTEST_LOSS) {
+          for (let i = 0; i < REACH && part.first > 0 && isBelow(part.first - 1, 0.5); i++) part.first--;
+          for (let i = 0; i < REACH && part.last < steps - 1 && isBelow(part.last + 1, 0.5); i++) part.last++;
+          for (let i = Math.max(0, part.first - FADE); i <= Math.min(steps - 1, part.last + FADE); i++) {
+            const distance = Math.max(0, part.first - i, i - part.last);
+            floor[i] = Math.max(floor[i], 1 - distance / (FADE + 1));
+          }
+          saved.push([part.first, part.last + 1].map((i) => ((i - shift) * STEP) / SAMPLE_RATE));
+          step = Math.max(step, part.last + 1);
+        }
+        part = null;
       }
-      if (last - first < 6 || before / (last - first) < 1e-6 || 10 * Math.log10(before / (after + 1e-12)) < lost) continue;
-      floor.fill(lowest, first, last);
-      saved.push([from, to]);
+      if (step >= steps || !hasWords[step] || !isBelow(step, 1)) continue;
+      part ??= { first: step, last: step, count: 0 };
+      part.last = step;
+      part.count++;
     }
     return { floor, saved };
   }
@@ -467,7 +491,8 @@
         for (let b = 0; b < BANDS; b++) {
           const gain = mask.gains[step * BANDS + b];
           const nextGain = mask.gains[next * BANDS + b];
-          band[b] = Math.max(gain, floor[step]) * (1 - part) + Math.max(nextGain, floor[next]) * part;
+          const kept = EDGES[b] < RUMBLE_BINS ? 0 : 1;
+          band[b] = Math.max(gain, floor[step] * kept) * (1 - part) + Math.max(nextGain, floor[next] * kept) * part;
         }
 
         // the gains are real and symmetric, so both channels go through one transform: left as real, right as imaginary
