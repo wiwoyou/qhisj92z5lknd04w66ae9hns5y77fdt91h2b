@@ -31,6 +31,8 @@ const INSIDE = port => {
   }
   /* случайность, которая не меняется от запуска к запуску: просмотр и готовый файл должны совпасть */
   const hash = x => { x = Math.imul(x ^ x >>> 15, 0x85EBCA6B); x = Math.imul(x ^ x >>> 13, 0xC2B2AE35); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
+  /* из чего собран кадр, который чат рисовал сам: код кадра складывает сюда список */
+  let parts = null; self.PARTS = L => { parts = JSON.parse(JSON.stringify(L)); };
   let seed = 1, turn = 0, now = 0; const rnd = i => hash(Math.floor((+i || 0) * 1009) + 1 + Math.imul(seed, 40503)); Math.random = () => hash(Math.imul(seed, 7919) + Math.round(now * 30) * 1000 + ++turn); Date.now = () => now * 1000; try { performance.now = () => now * 1000; } catch (e) {}
   /* размытие уменьшением и плавным увеличением: ctx.filter на айфоне не работает */
   function blur(im, r) {
@@ -47,7 +49,7 @@ const INSIDE = port => {
       }
       const q = m.q, tr = []; who = m.ref + '|'; canvas(m.px, m.py, q.w, q.h); seed = [...m.ref].reduce((s, x) => Math.imul(s, 31) + x.charCodeAt(0) | 0, 7); turn = 0; now = q.t; q.rnd = rnd; q.blur = blur; q.img = (q.img || []).map(n => IM[n]).filter(Boolean);
       for (const n of ['prev', 'next', 'now', 'man']) if (m[n]) { q[n] = n === 'man' ? named(m[n], q.w, q.h) : named(m[n], q.full ? q.full[0] : W, q.full ? q.full[1] : H); tr.push(m[n]); }
-      tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const rows = []; for (let i = 0; b && i < b.length && rows.length < 400; i += 4) { const p = b.slice(i, i + 4); rows.push([0, 1].map(n => Math.min(...p.map(x => x[n]))).concat([0, 1].map(n => Math.max(...p.map(x => x[n]))))); } const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4, rows, asks }, [bmp]); asks = [];
+      tb = m.words ? [] : null; F[m.ref](c, q); const b = tb, t4 = b && b.length ? [0, 1].flatMap(i => [Math.min(...b.map(x => x[i]))]).concat([0, 1].map(i => Math.max(...b.map(x => x[i])))) : null; tb = null; const rows = []; for (let i = 0; b && i < b.length && rows.length < 400; i += 4) { const p = b.slice(i, i + 4); rows.push([0, 1].map(n => Math.min(...p.map(x => x[n]))).concat([0, 1].map(n => Math.max(...p.map(x => x[n]))))); } const bmp = cv.transferToImageBitmap(); tr.forEach(b => b.close()); port.postMessage({ n: m.n, bmp, tb: t4, rows, asks, parts }, [bmp]); asks = []; parts = null;
     } catch (e) { port.postMessage({ n: m.n, err: String(e && e.message || e).slice(0, 200) }); }
   };
   port.postMessage({ ready: 1 });
@@ -85,7 +87,7 @@ self.Box = {
   /* px × py – настоящая величина картинки, q.w × q.h – единицы, в которых рисует код */
   async draw(ref, q, px, py, pics = {}, words = null) {
     if (bad[ref] || !stock || !(ref in stock.kit)) return null; try { await up; } catch (e) { return null; } if (bad[ref]) return null; const t = performance.now();
-    try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) { words.tb = r.tb; words.rows = r.rows; } if (r.asks && r.asks.length) this.asks.set(ref, [...this.asks.get(ref) || [], ...r.asks]); return r.bmp; }
+    try { const r = await ask({ ref, q, words: !!words, px: Math.max(1, Math.round(px)), py: Math.max(1, Math.round(py)), ...pics }, Object.values(pics), 4000); const d = performance.now() - t; this.slow[ref] = this.slow[ref] ? this.slow[ref] * .9 + d * .1 : d; if (words) { words.tb = r.tb; words.rows = r.rows; words.parts = r.parts; } if (r.asks && r.asks.length) this.asks.set(ref, [...this.asks.get(ref) || [], ...r.asks]); return r.bmp; }
     catch (e) { if (e.message === 'коробка закрыта' || !pics.man && e.message !== 'завис' && stock && (stock.man || []).includes(ref)) return null; bad[ref] = e.message; if (e.message === 'завис') { up = open(); up.catch(() => shut()); } if (self.Box.fail) self.Box.fail(ref); return null; }
   },
   close() { stock = null; shut(); }

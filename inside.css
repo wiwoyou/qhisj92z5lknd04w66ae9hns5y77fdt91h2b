@@ -1,0 +1,50 @@
+/* Экран монтажа, помощь и окна в цветах сайта. ТОЛЬКО цвета: места, размеры и порядок не меняются.
+   Подключать после editor.css и до first-screen.css */
+:root{color-scheme:dark;--ground:#101010;--page:#1b1a1b;--ink:#fafafa;--soft:#bcb8bc;--line:#3b393b;--tint:#2b292b;--fill:#fafafa;--on-fill:#101010;--accent:#ff62ab;--on-accent:#101010;--accent-text:#ff86bf;--accent-fill:#ff62ab;--accent-soft:#4a2036;--danger:#ff8aa0;--speech:#343234;--title:#efedef;--technique:#4a2036;--camera:#403d42;--lift:0 14px 40px -16px #000}
+h1 span{color:#8b878b}
+.button.outline{background:#2b292b;color:var(--ink)}
+.go{color:#101010}
+.editor{background:radial-gradient(70% 38% at 50% 34%,#ff62ab26,transparent 72%),var(--ground)}
+.top-bar .back{background:#ffffff1a}
+.top-bar .button.small,#save.button.small{background:var(--accent);color:#101010}
+.hint{background:var(--page)}
+.stage canvas{background:#262426;box-shadow:0 0 0 1px #ffffff1f,0 24px 50px -22px #ff62ab59}
+.transport .play{background:#fafafa;color:#101010}
+.transport .steps .icon-button:disabled{color:#6d696d}
+.block{color:#101010}
+.block.sound{background:radial-gradient(circle at 50% 50%,#5a565a 1.5px,transparent 2px) 0 50%/8px 8px repeat-x,#232123;box-shadow:inset 0 0 0 1.5px var(--line)}
+.block.is-selected,.block.sound.is-selected{box-shadow:0 0 0 2.5px var(--accent)}
+.seam span{background:#101010;box-shadow:0 0 0 1.5px var(--accent),0 2px 8px #000}
+.seam[aria-pressed=true] span{color:#101010;box-shadow:0 0 0 2px #fff}
+.playhead{box-shadow:0 0 0 1px #0008}
+.cut-range{background:repeating-linear-gradient(-45deg,#000c 0 6px,#0009 6px 12px)}
+.cut-range .grip:after{background:linear-gradient(#101010,#101010) center/2px 14px no-repeat,var(--ink)}
+.piece .grip:after{background:linear-gradient(#101010,#101010) center/3px 18px no-repeat,var(--accent)}
+.tool.done{background:#fafafa;color:#101010}
+.tool[data-tool=add-technique] .icon{background:var(--accent-soft)}
+.button.danger{background:#ff8aa0;color:#101010}
+.chip[aria-pressed=true]{color:#101010}
+.card canvas,.card .no-technique{background-color:#2b292b}
+.field textarea,.field input,.search input{background:#121112;color:var(--ink)}
+.word-chips .chip{background:#2b292b;box-shadow:inset 0 0 0 1.5px var(--line)}
+.word-chips .chip[aria-pressed=true]{background:var(--accent);color:#101010}
+.crop{background:#3b393b}
+progress,progress::-webkit-progress-bar{background:#3b393b}
+.error,.switch,.author,.help li,dialog .details dl,.help-dialog .close,.choice,.rate,.facts div{background:#262426}
+.switch input:checked~i{background:var(--accent)}
+.is-dropping:after{background:#2b1520e6;color:#fff}
+.author-mark,.choice-size{background:#101010}
+.choice:not(.is-best) .choice-size{background:#101010}
+.author a{background:#39363a}
+dialog{background:#171617;box-shadow:0 0 0 1px #ffffff1a}
+dialog::backdrop{background:#000000a6}
+.rate label:has(:checked){background:#fafafa;color:#101010}
+.rate label:has(:checked) .dots{color:#101010}
+.signature{background:var(--page);color:#8f8b8f}
+.note.is-warning{background:#ff62ab26}
+@media(max-width:899px) and (min-height:500px){dialog:before{background:#5a565a}}
+@media(min-width:900px) and (min-height:500px){.hint{background:none}.help-column,.panel-body{scrollbar-color:#5a565a transparent}}
+/* шар в окне сохранения – та же Луна, что на сайте */
+.comet .orb-ball{background:radial-gradient(circle at 30% 85%,#ff62ab59,transparent 60%),url(img/moon.jpg) center/102% no-repeat;box-shadow:0 0 60px #ff62ab40}
+.comet .orb-shine{display:none}
+.comet .orb-glare{opacity:.35}
